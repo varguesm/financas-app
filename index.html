@@ -1,0 +1,1072 @@
+<!DOCTYPE html>
+<html lang="pt" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Finanças & Cash Flow (BETA)</title>
+  <meta name="theme-color" content="#020617">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+  <style>
+    body { background-color: #020617; color: #f1f5f9; font-family: system-ui, -apple-system, sans-serif; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .material-icons { font-size: 20px; line-height: 1; vertical-align: middle; }
+    [v-cloak] { display: none; }
+  </style>
+</head>
+<body class="min-h-screen pb-24">
+<div id="app" v-cloak>
+
+  <!-- CABEÇALHO -->
+  <header class="bg-slate-900 border-b border-slate-800 px-4 py-3 sticky top-0 z-30 shadow-lg flex items-center justify-between">
+    <div class="flex items-center gap-2">
+      <span class="material-icons text-emerald-400">lock</span>
+      <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">Finanças & Cash Flow</h1>
+      <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">BETA</span>
+      <button @click="pullFromCloud(true)" class="text-[11px] px-2.5 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300 flex items-center gap-1 hover:bg-slate-700" title="Clica para forçar atualização">
+        <span class="material-icons text-[13px]" :class="isSyncing ? 'animate-spin text-blue-400' : 'text-emerald-400'">sync</span>
+        <span class="hidden sm:inline">{{ syncStatus }}</span>
+      </button>
+    </div>
+    <div class="flex items-center gap-1 sm:gap-2">
+      <button @click="showCatModal = true" class="px-2.5 py-1.5 text-xs sm:text-sm text-slate-300 hover:bg-slate-800 rounded-lg flex items-center gap-1">
+        <span class="material-icons text-sm">category</span> <span class="hidden sm:inline">Categorias</span>
+      </button>
+      <button @click="showSyncModal = true" class="px-2.5 py-1.5 text-xs sm:text-sm rounded-lg flex items-center gap-1"
+        :class="isCloudConfigured ? 'text-emerald-400 bg-emerald-950/40 border border-emerald-800/60' : 'text-amber-400 bg-amber-950/40 border border-amber-800/60'">
+        <span class="material-icons text-sm">{{ isCloudConfigured ? 'enhanced_encryption' : 'cloud_off' }}</span>
+        <span class="hidden md:inline">{{ isCloudConfigured ? 'Cofre Ativo' : 'Configurar Cofre' }}</span>
+      </button>
+      <button @click="openTxModal()" class="bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-semibold flex items-center gap-1 shadow">
+        <span class="material-icons text-sm">add</span> Registar
+      </button>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto p-3 sm:p-6 flex flex-col gap-4">
+
+    <!-- BARRA DE ANO FISCAL E CICLO MENSAL -->
+    <div class="bg-slate-900 border border-slate-800 p-3 rounded-2xl shadow-md flex flex-col gap-2">
+      <div class="flex items-center justify-between flex-wrap gap-2">
+        <div class="flex items-center gap-1 flex-wrap">
+          <button @click="fiscalYear--" class="p-1 hover:bg-slate-800 rounded-full text-slate-300"><span class="material-icons">chevron_left</span></button>
+          <span class="font-extrabold text-sm sm:text-base px-2 text-white">Ano Fiscal {{ fiscalYear }}/{{ String(fiscalYear + 1).slice(-2) }}</span>
+          <button @click="fiscalYear++" class="p-1 hover:bg-slate-800 rounded-full text-slate-300"><span class="material-icons">chevron_right</span></button>
+          <span class="text-xs bg-slate-800 border border-slate-700 text-slate-300 px-2.5 py-1 rounded-md ml-1">
+            Ciclo dia {{ cycleDay }}: {{ periodBoundsText }}
+          </span>
+        </div>
+        <div class="flex items-center gap-1.5 text-xs">
+          <span class="text-slate-400">Início do mês:</span>
+          <select v-model.number="cycleDay" @change="saveState(true)" class="bg-slate-800 border border-slate-700 text-slate-200 rounded px-2 py-1 font-bold">
+            <option :value="25">Dia 25</option>
+            <option :value="26">Dia 26</option>
+            <option :value="27">Dia 27</option>
+            <option :value="28">Dia 28</option>
+            <option :value="1">Dia 1 (Civil)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="flex gap-1 overflow-x-auto no-scrollbar pt-2 border-t border-slate-800">
+        <button v-for="m in fiscalMonths" :key="m.num"
+          @click="selectedMonth = m.num"
+          :class="selectedMonth === m.num ? 'bg-blue-600 text-white font-bold' : 'text-slate-400 hover:bg-slate-800'"
+          class="px-3 py-1 rounded-full text-xs shrink-0 transition">
+          {{ m.name }}/{{ String(getCalYear(fiscalYear, m.num)).slice(-2) }}
+        </button>
+        <button @click="selectedMonth = null"
+          :class="selectedMonth === null ? 'bg-blue-600 text-white font-bold' : 'border border-blue-500/50 text-blue-400 hover:bg-slate-800'"
+          class="px-3 py-1 rounded-full text-xs shrink-0 transition ml-1">
+          ANO FISCAL TODO
+        </button>
+      </div>
+    </div>
+
+    <!-- 6 CARTÕES DE RESUMO (KPIs) -->
+    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+      <div class="bg-gradient-to-br from-slate-800 to-slate-900 border border-slate-700 p-3.5 rounded-2xl shadow-md">
+        <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">CAIXA (SALDO PERÍODO)</div>
+        <div class="text-xl font-extrabold mt-1" :class="report.netCashFlow >= 0 ? 'text-emerald-400' : 'text-rose-400'">
+          {{ fmtMoney(report.netCashFlow) }} €
+        </div>
+        <div class="text-[11px] text-slate-400 mt-1">Acumulado (Out→): {{ fmtMoney(report.ytdBalance) }} €</div>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 border-l-4 border-l-emerald-500 p-3.5 rounded-2xl shadow-md">
+        <div class="text-[10px] font-bold uppercase text-slate-400">RENDIMENTO</div>
+        <div class="text-xl font-bold text-emerald-400 mt-1">{{ fmtMoney(report.income) }} €</div>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 border-l-4 border-l-blue-500 p-3.5 rounded-2xl shadow-md">
+        <div class="text-[10px] font-bold uppercase text-slate-400">POUPANÇA / INVEST.</div>
+        <div class="text-xl font-bold text-blue-400 mt-1">{{ fmtMoney(report.savings) }} €</div>
+        <div class="text-[11px] font-semibold text-blue-400/80 mt-1">Taxa Poupança: {{ report.savingsRate.toFixed(1) }}%</div>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 border-l-4 border-l-amber-500 p-3.5 rounded-2xl shadow-md">
+        <div class="text-[10px] font-bold uppercase text-slate-400">ESSENCIAIS / REC.</div>
+        <div class="text-xl font-bold text-amber-400 mt-1">{{ fmtMoney(report.essential) }} €</div>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 border-l-4 border-l-purple-500 p-3.5 rounded-2xl shadow-md">
+        <div class="text-[10px] font-bold uppercase text-slate-400">NÃO ESSENCIAIS / REC.</div>
+        <div class="text-xl font-bold text-purple-400 mt-1">{{ fmtMoney(report.nonEssentialRec) }} €</div>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 border-l-4 border-l-rose-500 p-3.5 rounded-2xl shadow-md">
+        <div class="text-[10px] font-bold uppercase text-slate-400">NÃO RECORRENTES</div>
+        <div class="text-xl font-bold text-rose-400 mt-1">{{ fmtMoney(report.nonRecurring) }} €</div>
+      </div>
+    </div>
+
+    <!-- SEPARADORES DE NAVEGAÇÃO -->
+    <div class="bg-slate-900 border border-slate-800 rounded-xl p-1 flex overflow-x-auto no-scrollbar gap-1">
+      <button v-for="t in tabs" :key="t.id" @click="activeTab = t.id"
+        :class="activeTab === t.id ? 'bg-blue-600 text-white font-bold shadow' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'"
+        class="flex-1 py-2 px-3 rounded-lg text-xs sm:text-sm flex items-center justify-center gap-1.5 shrink-0 transition">
+        <span class="material-icons text-base">{{ t.icon }}</span> {{ t.label }}
+      </button>
+    </div>
+
+    <!-- PAINEL 0: DASHBOARD VISUAL -->
+    <div v-show="activeTab === 'DASHBOARD'" class="flex flex-col gap-4">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="bg-slate-900 border border-slate-800 p-4 sm:p-5 rounded-2xl shadow-md">
+          <h3 class="font-bold text-slate-100 text-base">Distribuição de Saídas e Poupança</h3>
+          <p class="text-xs text-slate-400 mb-2">Proporção entre Poupança, Despesas Essenciais e Não Essenciais</p>
+          <div id="chart-donut" class="w-full h-[260px]"></div>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 p-4 sm:p-5 rounded-2xl shadow-md">
+          <h3 class="font-bold text-slate-100 text-base">Top 8 Maiores Rubricas do Período</h3>
+          <p class="text-xs text-slate-400 mb-2">Categorias com maior impacto no orçamento selecionado</p>
+          <div id="chart-bars" class="w-full h-[260px]"></div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-5 gap-4">
+        <div class="lg:col-span-3 bg-slate-900 border border-slate-800 p-4 sm:p-5 rounded-2xl shadow-md">
+          <h3 class="font-bold text-slate-100 text-base">Evolução no Ano Fiscal {{ fiscalYear }}/{{ String(fiscalYear + 1).slice(-2) }} (Out → Set)</h3>
+          <p class="text-xs text-slate-400 mb-2">Comparação mensal entre Rendimentos, Despesas Totais e Poupança</p>
+          <div id="chart-trend" class="w-full h-[270px]"></div>
+        </div>
+
+        <div class="lg:col-span-2 bg-slate-900 border border-slate-800 p-4 sm:p-5 rounded-2xl shadow-md flex flex-col justify-between gap-4">
+          <div class="flex flex-col gap-2.5">
+            <div>
+              <h3 class="font-bold text-slate-100 text-base">Resumo por Grupo vs. Rendimento</h3>
+              <p class="text-xs text-slate-400">Peso de cada grupo no período</p>
+            </div>
+            <div v-for="gKey in ['SAVINGS', 'ESSENTIAL', 'NON_ESSENTIAL_REC', 'NON_RECURRING']" :key="gKey" class="flex flex-col gap-1">
+              <div class="flex justify-between text-xs">
+                <span class="font-semibold text-slate-300 truncate w-3/5">{{ groups[gKey].label }}</span>
+                <span class="text-slate-400 font-medium">{{ getGroupProgressLabel(gKey) }}</span>
+              </div>
+              <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
+                <div class="h-full rounded-full transition-all"
+                  :style="{ width: getGroupProgressPct(gKey) + '%', backgroundColor: groups[gKey].color }"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="pt-3 border-t border-slate-800">
+            <div class="flex justify-between items-center mb-2">
+              <span class="text-xs font-bold uppercase text-slate-400">Últimos Registos</span>
+              <button @click="activeTab = 'MOVIMENTOS'" class="text-xs text-blue-400 hover:underline">Ver todos ({{ report.transactions.length }}) →</button>
+            </div>
+            <div v-if="!report.transactions.length" class="text-xs text-slate-500 italic py-2">Ainda sem movimentos neste período.</div>
+            <div v-for="t in report.transactions.slice(0, 4)" :key="t.id" class="flex justify-between items-center py-1 text-xs">
+              <span class="truncate w-3/5 font-medium text-slate-300">
+                {{ getCatName(t.categoryId) }} <span v-if="t.member" class="text-slate-500">• {{ t.member }}</span> ({{ fmtDateShort(t.date) }})
+              </span>
+              <div class="flex items-center gap-1">
+                <span class="font-bold" :class="getCatGroup(t.categoryId) === 'INCOME' ? 'text-emerald-400' : 'text-slate-200'">
+                  {{ getCatGroup(t.categoryId) === 'INCOME' ? '+' : '-' }}{{ fmtMoney(t.amount) }} €
+                </span>
+                <button @click="openEditTxModal(t)" class="text-slate-400 hover:text-blue-400 p-0.5"><span class="material-icons text-sm">edit</span></button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PAINEL 1: DETALHADO POR CATEGORIA -->
+    <div v-if="activeTab === 'DETALHE'" class="flex flex-col gap-4">
+      <div v-for="(gInfo, gKey) in groups" :key="gKey" class="bg-slate-900 border border-slate-800 rounded-2xl shadow-md overflow-hidden">
+        <div class="bg-slate-800/90 px-4 py-3 flex items-center justify-between border-b border-slate-800">
+          <div class="flex items-center gap-2">
+            <span class="material-icons" :style="{ color: gInfo.color }">{{ gInfo.icon }}</span>
+            <span class="font-bold text-sm sm:text-base text-white">{{ gInfo.label }}</span>
+          </div>
+          <span class="font-extrabold text-sm sm:text-base" :style="{ color: gInfo.color }">{{ fmtMoney(report.groupTotals[gKey]) }} €</span>
+        </div>
+
+        <div class="divide-y divide-slate-800/70">
+          <div class="bg-slate-900/60 px-4 py-2 text-xs font-bold text-slate-400 flex items-center justify-between">
+            <span class="w-5/12">Categoria</span>
+            <span class="w-2/12 text-right">Orçamentado</span>
+            <span class="w-2/12 text-right">Desvio</span>
+            <span class="w-3/12 text-right">Total Real</span>
+          </div>
+
+          <div v-for="c in getCategoriesByGroup(gKey)" :key="c.id"
+            :class="(report.catTotals[c.id] > 0 || c.monthlyBudget > 0) ? 'opacity-100' : 'opacity-55'"
+            class="px-4 py-2.5 flex items-center justify-between hover:bg-slate-800/40 transition">
+            <div class="w-5/12 flex items-center gap-1.5 overflow-hidden pr-2">
+              <span class="material-icons text-base shrink-0" :style="{ color: gInfo.color }">{{ c.icon }}</span>
+              <span class="text-xs sm:text-sm font-medium text-slate-200 truncate">{{ c.name }}</span>
+              <button @click="openTxModal(c.id, gKey)" class="text-slate-400 hover:text-white p-0.5" title="Adicionar movimento">
+                <span class="material-icons text-base">add_circle_outline</span>
+              </button>
+              <button v-if="report.catLastTx[c.id]" @click="openEditTxModal(report.catLastTx[c.id])" class="text-blue-400 hover:text-blue-300 p-0.5" title="Editar último movimento">
+                <span class="material-icons text-base">edit</span>
+              </button>
+            </div>
+
+            <span class="w-2/12 text-right text-xs text-slate-400">
+              {{ getCatBudget(c) > 0 ? fmtMoney(getCatBudget(c)) + ' €' : '—' }}
+            </span>
+
+            <span class="w-2/12 text-right text-xs font-medium"
+              :class="getCatDeviation(c, gKey) >= 0 ? 'text-emerald-400' : 'text-rose-400'">
+              {{ getCatBudget(c) > 0 ? (getCatDeviation(c, gKey) >= 0 ? '+' : '') + fmtMoney(getCatDeviation(c, gKey)) + ' €' : '—' }}
+            </span>
+
+            <span class="w-3/12 text-right text-xs sm:text-sm" :class="report.catTotals[c.id] > 0 ? 'font-bold text-white' : 'text-slate-500'">
+              {{ fmtMoney(report.catTotals[c.id] || 0) }} €
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PAINEL 2: HISTÓRICO DE LANÇAMENTOS -->
+    <div v-if="activeTab === 'MOVIMENTOS'" class="bg-slate-900 border border-slate-800 p-4 rounded-2xl shadow-md">
+      <div v-if="!report.transactions.length" class="text-slate-500 italic py-8 text-center">
+        Sem movimentos registados neste período contabilístico.
+      </div>
+      <div v-else class="divide-y divide-slate-800">
+        <div v-for="t in report.transactions" :key="t.id" class="flex justify-between items-center py-2.5 px-2 hover:bg-slate-800/40 rounded-lg">
+          <div class="flex items-center gap-3 overflow-hidden">
+            <span class="material-icons" :style="{ color: groups[getCatGroup(t.categoryId)].color }">{{ getCatIcon(t.categoryId) }}</span>
+            <div class="flex flex-col truncate">
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-sm text-slate-100 truncate">{{ getCatName(t.categoryId) }}</span>
+                <span v-if="t.member" class="text-[10px] bg-slate-800 border border-slate-700 text-slate-300 px-1.5 py-0.5 rounded">{{ t.member }}</span>
+              </div>
+              <span class="text-xs text-slate-400 truncate">{{ t.description || 'Sem nota' }} • Data: {{ fmtDatePT(t.date) }}</span>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <span class="font-bold text-sm" :class="getCatGroup(t.categoryId) === 'INCOME' ? 'text-emerald-400' : 'text-slate-200'">
+              {{ getCatGroup(t.categoryId) === 'INCOME' ? '+' : '-' }}{{ fmtMoney(t.amount) }} €
+            </span>
+            <button @click="openEditTxModal(t)" class="p-1 text-blue-400 hover:bg-slate-800 rounded"><span class="material-icons text-base">edit</span></button>
+            <button @click="deleteTx(t.id)" class="p-1 text-rose-400 hover:bg-slate-800 rounded"><span class="material-icons text-base">delete_outline</span></button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PAINEL 3: QUADRO ANUAL (OUT -> SET) -->
+    <div v-if="activeTab === 'ANUAL'" class="bg-slate-900 border border-slate-800 p-4 rounded-2xl shadow-md overflow-x-auto">
+      <h3 class="font-bold text-base text-slate-100 mb-3">Ano Fiscal {{ fiscalYear }}/{{ fiscalYear + 1 }} (Ciclos iniciados a dia {{ cycleDay }})</h3>
+      <div class="min-w-[820px]">
+        <div class="bg-slate-800 p-2 font-bold text-xs text-slate-300 flex justify-between rounded">
+          <span class="w-44">Grupo</span>
+          <span v-for="m in fiscalMonths" :key="m.num" class="w-14 text-right">{{ m.name }}/{{ String(getCalYear(fiscalYear, m.num)).slice(-2) }}</span>
+          <span class="w-20 text-right">Total</span>
+        </div>
+
+        <div v-for="(gInfo, gKey) in groups" :key="gKey" class="p-2 border-b border-slate-800 text-xs flex items-center justify-between">
+          <span class="w-44 font-semibold text-slate-200 truncate">{{ gInfo.label }}</span>
+          <span v-for="m in fiscalMonths" :key="m.num" class="w-14 text-right text-slate-400">
+            {{ getAnnualCell(gKey, m.num) > 0 ? Math.round(getAnnualCell(gKey, m.num)) : '-' }}
+          </span>
+          <span class="w-20 text-right font-bold text-slate-100">{{ Math.round(getAnnualRowTotal(gKey)) }} €</span>
+        </div>
+
+        <div class="p-2.5 bg-slate-950 border border-slate-800 text-white rounded-b text-xs font-bold flex items-center justify-between mt-1">
+          <span class="w-44 text-slate-200">Saldo do Mês (Caixa)</span>
+          <span v-for="m in fiscalMonths" :key="m.num" class="w-14 text-right"
+            :class="getAnnualNetMonth(m.num) >= 0 ? 'text-emerald-400' : 'text-rose-400'">
+            {{ getAnnualNetMonth(m.num) !== 0 ? Math.round(getAnnualNetMonth(m.num)) : '-' }}
+          </span>
+          <span class="w-20 text-right text-emerald-400">{{ Math.round(getAnnualNetTotal()) }} €</span>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- BOTÃO FLUTUANTE (+) -->
+  <button @click="openTxModal()" class="fixed bottom-6 right-6 w-14 h-14 bg-blue-600 hover:bg-blue-500 text-white rounded-full shadow-xl flex items-center justify-center z-20">
+    <span class="material-icons text-2xl">add</span>
+  </button>
+
+  <!-- MODAL 1: REGISTAR / EDITAR MOVIMENTO -->
+  <div v-if="showTxModal" class="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 w-full max-w-md rounded-2xl p-5 shadow-2xl">
+      <h2 class="text-lg font-bold text-white mb-3">{{ txForm.id ? 'Editar Movimento' : 'Registar Movimento' }}</h2>
+
+      <div class="flex flex-col gap-3">
+        <div>
+          <label class="text-xs text-slate-400">1. Tipo / Grupo</label>
+          <select v-model="txForm.group" @change="onFormGroupChange" class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm text-white mt-1">
+            <option v-for="(gInfo, gKey) in groups" :key="gKey" :value="gKey">{{ gInfo.label }}</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="text-xs text-slate-400">2. Rubrica / Categoria</label>
+          <select v-model="txForm.categoryId" class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm text-white mt-1">
+            <option v-for="c in getCategoriesByGroup(txForm.group)" :key="c.id" :value="c.id">{{ c.name }}</option>
+          </select>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="text-xs text-slate-400">Valor (€)</label>
+            <input type="number" step="0.01" min="0.01" v-model.number="txForm.amount" placeholder="0.00"
+              class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm text-white mt-1">
+          </div>
+          <div>
+            <label class="text-xs text-slate-400">Data</label>
+            <input type="date" v-model="txForm.date"
+              class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm text-white mt-1">
+          </div>
+        </div>
+
+        <div class="text-xs text-blue-400 font-medium">{{ txDateHint }}</div>
+
+        <div class="grid grid-cols-3 gap-2">
+          <div class="col-span-2">
+            <label class="text-xs text-slate-400">Nota opcional</label>
+            <input type="text" v-model="txForm.description" placeholder="Ex: Continente..."
+              class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm text-white mt-1">
+          </div>
+          <div>
+            <label class="text-xs text-slate-400">Membro</label>
+            <input type="text" v-model="txForm.member" placeholder="Ex: Eu"
+              class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm text-white mt-1">
+          </div>
+        </div>
+      </div>
+
+      <div class="flex justify-end gap-2 mt-5">
+        <button @click="showTxModal = false" class="px-4 py-2 text-sm text-slate-400 hover:text-white">Cancelar</button>
+        <button @click="saveTx" class="bg-blue-600 hover:bg-blue-500 text-white px-6 py-2 rounded-full text-sm font-semibold">Guardar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: GERIR CATEGORIAS -->
+  <div v-if="showCatModal" class="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 w-full max-w-xl rounded-2xl p-5 max-h-[85vh] overflow-y-auto shadow-2xl">
+      <h2 class="text-lg font-bold text-white mb-1">Gerir Categorias</h2>
+      <p class="text-xs text-slate-400 mb-3">Adiciona novas rubricas ou remove as que não precisas.</p>
+
+      <div class="bg-slate-800/70 border border-slate-700 p-3.5 rounded-xl mb-4 flex flex-col gap-2">
+        <span class="text-xs font-bold uppercase text-slate-400">Nova Categoria</span>
+        <input type="text" v-model="newCat.name" placeholder="Nome da Categoria (ex: Ginásio, Dividendos)"
+          class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-sm text-white">
+        <div class="grid grid-cols-2 gap-2">
+          <select v-model="newCat.group" class="bg-slate-900 border border-slate-700 rounded-lg p-2 text-sm text-white">
+            <option v-for="(gInfo, gKey) in groups" :key="gKey" :value="gKey">{{ gInfo.label }}</option>
+          </select>
+          <button @click="createCategory" class="bg-blue-600 hover:bg-blue-500 text-white rounded-lg p-2 text-sm font-semibold">
+            + Adicionar Categoria
+          </button>
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-3">
+        <div v-for="(gInfo, gKey) in groups" :key="gKey" class="border border-slate-800 rounded-xl p-3">
+          <div class="font-bold text-xs uppercase mb-2" :style="{ color: gInfo.color }">{{ gInfo.label }}</div>
+          <div v-for="c in getCategoriesByGroup(gKey)" :key="c.id" class="flex justify-between items-center py-1.5 border-b border-slate-800/60 text-sm">
+            <span>{{ c.name }}</span>
+            <button @click="deleteCategory(c.id)" class="text-rose-400 hover:text-rose-300"><span class="material-icons text-base">delete_outline</span></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex justify-end mt-4">
+        <button @click="showCatModal = false" class="px-4 py-2 text-sm text-slate-300 bg-slate-800 rounded-lg">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 4: COFRE ISOLADO E2EE (SUPABASE) & EXPORTAÇÃO/IMPORTAÇÃO -->
+  <div v-if="showSyncModal" class="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-2xl p-5 shadow-2xl flex flex-col gap-4 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center gap-2">
+        <span class="material-icons text-emerald-400">enhanced_encryption</span>
+        <h2 class="text-lg font-bold text-white">Cofre Encriptado Ponta-a-Ponta (Zero-Knowledge)</h2>
+      </div>
+
+      <div class="bg-slate-800/60 border border-slate-700 p-3.5 rounded-xl flex flex-col gap-2.5">
+        <div class="font-bold text-sm text-blue-400">1. Ligação à Base de Dados Isolada (Supabase)</div>
+        <p class="text-xs text-slate-400 leading-relaxed">
+          Os dados são encriptados no teu dispositivo com <b>AES-256-GCM</b> usando a tua Palavra-Passe Familiar antes de serem enviados. Na base de dados apenas fica guardado texto cifrado ilegível.
+        </p>
+
+        <div>
+          <label class="text-[11px] text-slate-400">O teu nome (para identificar quem registou a despesa)</label>
+          <input type="text" v-model="cloudConfig.memberName" placeholder="Ex: Mario" class="w-full bg-slate-900 border border-slate-700 rounded p-2 text-xs text-white mt-0.5">
+        </div>
+
+        <div>
+          <label class="text-[11px] text-slate-400">Supabase Project URL</label>
+          <input type="text" v-model="cloudConfig.url" placeholder="https://xyzabc.supabase.co" class="w-full bg-slate-900 border border-slate-700 rounded p-2 text-xs text-white mt-0.5">
+        </div>
+
+        <div>
+          <label class="text-[11px] text-slate-400">Supabase Publishable / Anon Key</label>
+          <input type="password" v-model="cloudConfig.key" placeholder="sb_publishable_..." class="w-full bg-slate-900 border border-slate-700 rounded p-2 text-xs text-white mt-0.5">
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-[11px] text-slate-400">ID do Cofre Familiar</label>
+            <input type="text" v-model="cloudConfig.vaultId" placeholder="Ex: teste-beta" class="w-full bg-slate-900 border border-slate-700 rounded p-2 text-xs text-white mt-0.5">
+          </div>
+          <div>
+            <label class="text-[11px] text-emerald-400 font-semibold">Palavra-Passe de Encriptação</label>
+            <input type="password" v-model="cloudConfig.secretPassphrase" placeholder="Senha secreta" class="w-full bg-slate-900 border border-emerald-700/70 rounded p-2 text-xs text-white mt-0.5">
+          </div>
+        </div>
+
+        <div v-if="syncError" class="text-xs text-rose-400 bg-rose-950/50 border border-rose-800 p-2 rounded">
+          {{ syncError }}
+        </div>
+
+        <div class="flex flex-wrap gap-2 mt-1">
+          <button @click="pushToCloud(true)" class="bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1">
+            <span class="material-icons text-sm">cloud_upload</span> Guardar e Encriptar na Cloud
+          </button>
+          <button @click="pullFromCloud(true)" class="bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1">
+            <span class="material-icons text-sm">cloud_download</span> Carregar e Desencriptar da Cloud
+          </button>
+        </div>
+      </div>
+
+      <!-- Exportação e Importação de Dados -->
+      <div class="bg-slate-800/40 border border-slate-700/70 p-3.5 rounded-xl flex flex-col gap-2">
+        <div class="font-bold text-xs uppercase text-slate-400">2. Exportação e Importação de Dados</div>
+        <p class="text-[11px] text-slate-400">O backup JSON exporta apenas movimentos e categorias (sem credenciais ou passwords).</p>
+        <div class="flex flex-wrap gap-2">
+          <button @click="exportJSON" class="bg-slate-700 hover:bg-slate-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1">
+            <span class="material-icons text-sm">download</span> Backup JSON
+          </button>
+          <button @click="exportCSV" class="bg-emerald-800/70 hover:bg-emerald-700 text-emerald-100 border border-emerald-700/60 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1">
+            <span class="material-icons text-sm">table_view</span> Exportar Excel (CSV)
+          </button>
+          <label class="bg-slate-700 hover:bg-slate-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer">
+            <span class="material-icons text-sm">upload</span> Importar JSON
+            <input type="file" accept=".json" @change="importJSON" class="hidden">
+          </label>
+        </div>
+      </div>
+
+      <div class="flex justify-end">
+        <button @click="showSyncModal = false" class="px-4 py-2 text-sm text-slate-300 bg-slate-800 rounded-lg">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+const { createApp } = Vue;
+
+// ============================================================================
+// MOTOR CRIPTOGRÁFICO WEB CRYPTO API (AES-256-GCM + PBKDF2 SHA-256)
+// ============================================================================
+async function deriveAESKey(passphrase, saltBytes) {
+  const enc = new TextEncoder();
+  const baseKey = await window.crypto.subtle.importKey(
+    "raw", enc.encode(passphrase), { name: "PBKDF2" }, false, ["deriveKey"]
+  );
+  return window.crypto.subtle.deriveKey(
+    { name: "PBKDF2", salt: saltBytes, iterations: 150000, hash: "SHA-256" },
+    baseKey,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"]
+  );
+}
+
+function bytesToBase64(bytes) {
+  let binary = "";
+  for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary);
+}
+
+function base64ToBytes(b64) {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+async function encryptPayload(dataObj, passphrase) {
+  const salt = window.crypto.getRandomValues(new Uint8Array(16));
+  const iv = window.crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveAESKey(passphrase, salt);
+  const encoded = new TextEncoder().encode(JSON.stringify(dataObj));
+  const cipherBuffer = await window.crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, encoded);
+  return JSON.stringify({
+    v: 1,
+    salt: bytesToBase64(salt),
+    iv: bytesToBase64(iv),
+    ct: bytesToBase64(new Uint8Array(cipherBuffer))
+  });
+}
+
+async function decryptPayload(cipherString, passphrase) {
+  const pkg = JSON.parse(cipherString);
+  const salt = base64ToBytes(pkg.salt);
+  const iv = base64ToBytes(pkg.iv);
+  const ct = base64ToBytes(pkg.ct);
+  const key = await deriveAESKey(passphrase, salt);
+  const plainBuffer = await window.crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ct);
+  return JSON.parse(new TextDecoder().decode(plainBuffer));
+}
+
+// ============================================================================
+// CONFIGURAÇÃO DE GRUPOS E CATEGORIAS INICIAIS
+// ============================================================================
+const GROUPS = {
+  INCOME: { label: "Rendimentos", color: "#10b981", icon: "trending_up" },
+  SAVINGS: { label: "Poupanças / Investimentos", color: "#3b82f6", icon: "savings" },
+  ESSENTIAL: { label: "Despesas Essenciais / Recorrentes", color: "#f59e0b", icon: "home" },
+  NON_ESSENTIAL_REC: { label: "Despesas Não Essenciais / Recorrentes", color: "#a855f7", icon: "autorenew" },
+  NON_RECURRING: { label: "Despesas Não Recorrentes", color: "#f43f5e", icon: "shopping_bag" },
+};
+
+const INITIAL_CATEGORIES = [
+  ["Salário mensal", "INCOME", "payments"], ["Subsídio alimentação", "INCOME", "restaurant_menu"],
+  ["Subsídio de férias / natal", "INCOME", "beach_access"], ["Cheque Creche", "INCOME", "child_care"],
+  ["Frota", "INCOME", "local_gas_station"], ["Acções CGI", "INCOME", "stacked_line_chart"], ["IRS", "INCOME", "account_balance"],
+  ["PPR", "SAVINGS", "savings"], ["Ibrokers", "SAVINGS", "show_chart"], ["Fundo de Emergência", "SAVINGS", "health_and_safety"],
+  ["Poupança 2 - PPR Montepio", "SAVINGS", "account_balance_wallet"], ["Amortização", "SAVINGS", "account_balance"],
+  ["Empréstimo Casa", "ESSENTIAL", "home"], ["IMI", "ESSENTIAL", "location_city"], ["Água", "ESSENTIAL", "water_drop"],
+  ["Luz e Gás", "ESSENTIAL", "bolt"], ["TV e Internet", "ESSENTIAL", "wifi"], ["Combustível", "ESSENTIAL", "local_gas_station"],
+  ["Portagens", "ESSENTIAL", "toll"], ["Seguro Carro", "ESSENTIAL", "directions_car"], ["IUC", "ESSENTIAL", "description"],
+  ["Inspecção e Revisão", "ESSENTIAL", "build"], ["Alimentação - Supermercado", "ESSENTIAL", "shopping_cart"],
+  ["Escola", "ESSENTIAL", "school"], ["Condomínio", "ESSENTIAL", "apartment"], ["Saúde (Médico/Farmácia/Dentista)", "ESSENTIAL", "medical_services"],
+  ["Transportes", "ESSENTIAL", "train"], ["Extra condomínio (Pinturas)", "ESSENTIAL", "format_paint"],
+  ["Pagamento US", "NON_ESSENTIAL_REC", "credit_card"], ["Escola Música", "NON_ESSENTIAL_REC", "music_note"],
+  ["Google", "NON_ESSENTIAL_REC", "cloud"], ["Fnac anualidade", "NON_ESSENTIAL_REC", "card_membership"],
+  ["Ballet / Patinagem / Ginástica", "NON_ESSENTIAL_REC", "sports_gymnastics"], ["Krav", "NON_ESSENTIAL_REC", "sports_martial_arts"],
+  ["Engomadoria", "NON_ESSENTIAL_REC", "iron"], ["Oils", "NON_ESSENTIAL_REC", "spa"], ["Inglês", "NON_ESSENTIAL_REC", "translate"],
+  ["Restaurantes / Café / Outros", "NON_RECURRING", "restaurant"], ["Roupa / Sapatos", "NON_RECURRING", "checkroom"],
+  ["Cabeleireiro / Manicure", "NON_RECURRING", "content_cut"], ["Chinês / Outros", "NON_RECURRING", "storefront"],
+  ["Livros / Gadgets / Cursos / Brinquedos", "NON_RECURRING", "toys"], ["Férias", "NON_RECURRING", "flight_takeoff"],
+  ["Cafés", "NON_RECURRING", "local_cafe"], ["Sessão de Natal / Prendas", "NON_RECURRING", "card_giftcard"],
+  ["Fotos escola / Visita de estudo", "NON_RECURRING", "photo_camera"], ["Aniversários Família", "NON_RECURRING", "cake"],
+  ["Aniversários", "NON_RECURRING", "celebration"], ["IKEA / LEROY", "NON_RECURRING", "chair"], ["Carro / Arranjos / Bateria", "NON_RECURRING", "car_repair"]
+].map((c, idx) => ({ id: idx + 1, name: c[0], group: c[1], icon: c[2], monthlyBudget: 0 }));
+
+const STORAGE_KEY = "financas_pwa_beta";
+
+createApp({
+  data() {
+    const today = new Date().toISOString().slice(0, 10);
+    return {
+      groups: GROUPS,
+      fiscalMonths: [
+        { num: 10, name: "Out" }, { num: 11, name: "Nov" }, { num: 12, name: "Dez" },
+        { num: 1, name: "Jan" }, { num: 2, name: "Fev" }, { num: 3, name: "Mar" },
+        { num: 4, name: "Abr" }, { num: 5, name: "Mai" }, { num: 6, name: "Jun" },
+        { num: 7, name: "Jul" }, { num: 8, name: "Ago" }, { num: 9, name: "Set" }
+      ],
+      tabs: [
+        { id: "DASHBOARD", label: "DASHBOARD", icon: "space_dashboard" },
+        { id: "DETALHE", label: "DETALHADO", icon: "table_chart" },
+        { id: "MOVIMENTOS", label: "HISTÓRICO", icon: "receipt_long" },
+        { id: "ANUAL", label: "QUADRO ANUAL", icon: "calendar_month" }
+      ],
+      activeTab: "DASHBOARD",
+      cycleDay: 26,
+      fiscalYear: 2026,
+      selectedMonth: 11,
+      categories: [],
+      transactions: [],
+      showTxModal: false,
+      showCatModal: false,
+      showBudgetModal: false,
+      showSyncModal: false,
+      isSyncing: false,
+      syncStatus: "Local (Beta)",
+      syncError: "",
+      txForm: { id: null, group: "ESSENTIAL", categoryId: 13, amount: null, date: today, description: "", member: "" },
+      newCat: { name: "", group: "ESSENTIAL" },
+      cloudConfig: { url: "", key: "", vaultId: "teste-beta", secretPassphrase: "", memberName: "" }
+    };
+  },
+  computed: {
+    isCloudConfigured() {
+      return Boolean(this.cloudConfig.url && this.cloudConfig.key && this.cloudConfig.vaultId && this.cloudConfig.secretPassphrase);
+    },
+    periodBoundsText() {
+      if (this.selectedMonth !== null) {
+        const calY = this.getCalYear(this.fiscalYear, this.selectedMonth);
+        const [s, e] = this.getMonthBounds(calY, this.selectedMonth, this.cycleDay);
+        return `${this.fmtDatePT(s)} → ${this.fmtDatePT(e)}`;
+      }
+      const [s] = this.getMonthBounds(this.fiscalYear, 10, this.cycleDay);
+      const [, e] = this.getMonthBounds(this.fiscalYear + 1, 9, this.cycleDay);
+      return `${this.fmtDatePT(s)} → ${this.fmtDatePT(e)}`;
+    },
+    txDateHint() {
+      if (!this.txForm.date) return "";
+      const [y, m] = this.getAccYearMonth(this.txForm.date, this.cycleDay);
+      const mObj = this.fiscalMonths.find(x => x.num === m);
+      return `→ Contabilizado em ${mObj ? mObj.name : m}/${String(y).slice(-2)} (Ciclo dia ${this.cycleDay})`;
+    },
+    report() {
+      const [fyStart] = this.getMonthBounds(this.fiscalYear, 10, this.cycleDay);
+      const [, fyEnd] = this.getMonthBounds(this.fiscalYear + 1, 9, this.cycleDay);
+
+      const allFiscalTxs = this.transactions.filter(t => t.date >= fyStart && t.date <= fyEnd);
+      let periodTxs = allFiscalTxs;
+
+      if (this.selectedMonth !== null) {
+        const targetY = this.getCalYear(this.fiscalYear, this.selectedMonth);
+        periodTxs = allFiscalTxs.filter(t => {
+          const [ay, am] = this.getAccYearMonth(t.date, this.cycleDay);
+          return ay === targetY && am === this.selectedMonth;
+        });
+      }
+
+      const sortedTxs = [...periodTxs].sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+      const catTotals = {};
+      const catLastTx = {};
+      this.categories.forEach(c => { catTotals[c.id] = 0; });
+
+      sortedTxs.forEach(t => {
+        catTotals[t.categoryId] = (catTotals[t.categoryId] || 0) + Number(t.amount);
+        if (!catLastTx[t.categoryId]) catLastTx[t.categoryId] = t;
+      });
+
+      const groupTotals = { INCOME: 0, SAVINGS: 0, ESSENTIAL: 0, NON_ESSENTIAL_REC: 0, NON_RECURRING: 0 };
+      const groupBudgets = { INCOME: 0, SAVINGS: 0, ESSENTIAL: 0, NON_ESSENTIAL_REC: 0, NON_RECURRING: 0 };
+      const factor = this.selectedMonth !== null ? 1 : 12;
+
+      this.categories.forEach(c => {
+        if (groupTotals[c.group] !== undefined) {
+          groupTotals[c.group] += catTotals[c.id] || 0;
+          groupBudgets[c.group] += (Number(c.monthlyBudget) || 0) * factor;
+        }
+      });
+
+      const income = groupTotals.INCOME;
+      const savings = groupTotals.SAVINGS;
+      const essential = groupTotals.ESSENTIAL;
+      const nonEssentialRec = groupTotals.NON_ESSENTIAL_REC;
+      const nonRecurring = groupTotals.NON_RECURRING;
+      const netCashFlow = income - (savings + essential + nonEssentialRec + nonRecurring);
+      const savingsRate = income > 0 ? (savings / income) * 100 : 0;
+
+      const orderMap = this.fiscalMonths.map(m => m.num);
+      const maxIdx = this.selectedMonth !== null ? orderMap.indexOf(this.selectedMonth) : 11;
+      let ytdBalance = 0;
+      allFiscalTxs.forEach(t => {
+        const [, am] = this.getAccYearMonth(t.date, this.cycleDay);
+        if (orderMap.indexOf(am) <= maxIdx) {
+          const grp = this.getCatGroup(t.categoryId);
+          ytdBalance += grp === "INCOME" ? Number(t.amount) : -Number(t.amount);
+        }
+      });
+
+      return { catTotals, catLastTx, groupTotals, groupBudgets, income, savings, essential, nonEssentialRec, nonRecurring, netCashFlow, savingsRate, ytdBalance, transactions: sortedTxs, allFiscalTxs };
+    }
+  },
+  watch: {
+    report: { handler() { this.$nextTick(() => this.renderCharts()); }, deep: true },
+    activeTab(val) { if (val === "DASHBOARD") this.$nextTick(() => this.renderCharts()); }
+  },
+  mounted() {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      this.categories = parsed.categories || INITIAL_CATEGORIES;
+      this.transactions = parsed.transactions || [];
+      this.cycleDay = parsed.cycleDay || 26;
+      if (parsed.cloudConfig) this.cloudConfig = { ...this.cloudConfig, ...parsed.cloudConfig };
+    } else {
+      this.categories = INITIAL_CATEGORIES;
+    }
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const [ay, am] = this.getAccYearMonth(todayStr, this.cycleDay);
+    this.selectedMonth = am;
+    this.fiscalYear = am >= 10 ? ay : ay - 1;
+    this.$nextTick(() => this.renderCharts());
+
+    if (this.isCloudConfigured) {
+      this.pullFromCloud(false);
+    }
+  },
+  methods: {
+    saveState(pushRemote = false) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        categories: this.categories,
+        transactions: this.transactions,
+        cycleDay: this.cycleDay,
+        cloudConfig: this.cloudConfig
+      }));
+      if (pushRemote && this.isCloudConfigured) {
+        this.pushToCloud(false);
+      } else {
+        this.syncStatus = "Guardado Localmente";
+      }
+    },
+    getAccYearMonth(dateStr, cycleDay) {
+      const [y, m, d] = dateStr.split("-").map(Number);
+      if (cycleDay <= 1 || d < cycleDay) return [y, m];
+      return m === 12 ? [y + 1, 1] : [y, m + 1];
+    },
+    getCalYear(fy, m) { return m >= 10 ? fy : fy + 1; },
+    getMonthBounds(calY, month, cycleDay) {
+      const pad = n => String(n).padStart(2, "0");
+      if (cycleDay <= 1) {
+        const lastDay = new Date(calY, month, 0).getDate();
+        return [`${calY}-${pad(month)}-01`, `${calY}-${pad(month)}-${pad(lastDay)}`];
+      }
+      const startY = month === 1 ? calY - 1 : calY;
+      const startM = month === 1 ? 12 : month - 1;
+      return [`${startY}-${pad(startM)}-${pad(cycleDay)}`, `${calY}-${pad(month)}-${pad(cycleDay - 1)}`];
+    },
+    fmtMoney(val) { return Number(val || 0).toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); },
+    fmtDatePT(d) { return d ? d.split("-").reverse().join("/") : ""; },
+    fmtDateShort(d) { return d ? d.split("-").slice(1).reverse().join("/") : ""; },
+    getCategoriesByGroup(gKey) { return this.categories.filter(c => c.group === gKey); },
+    getCatName(id) { const c = this.categories.find(x => x.id === id); return c ? c.name : "Categoria"; },
+    getCatGroup(id) { const c = this.categories.find(x => x.id === id); return c ? c.group : "NON_RECURRING"; },
+    getCatIcon(id) { const c = this.categories.find(x => x.id === id); return c ? c.icon : "receipt"; },
+    getCatBudget(c) { return (Number(c.monthlyBudget) || 0) * (this.selectedMonth !== null ? 1 : 12); },
+    getCatDeviation(c, gKey) {
+      const actual = this.report.catTotals[c.id] || 0;
+      const budget = this.getCatBudget(c);
+      return gKey === "INCOME" ? actual - budget : budget - actual;
+    },
+    getGroupProgressPct(gKey) {
+      const val = this.report.groupTotals[gKey] || 0;
+      const bud = this.report.groupBudgets[gKey] || 0;
+      const inc = this.report.income || 0;
+      if (bud > 0) return Math.min(100, (val / bud) * 100);
+      if (inc > 0) return Math.min(100, (val / inc) * 100);
+      return 0;
+    },
+    getGroupProgressLabel(gKey) {
+      const val = this.report.groupTotals[gKey] || 0;
+      const bud = this.report.groupBudgets[gKey] || 0;
+      const inc = this.report.income || 0;
+      if (bud > 0) return `${Math.round(val)}€ / ${Math.round(bud)}€ (${Math.round((val / bud) * 100)}%)`;
+      if (inc > 0) return `${this.fmtMoney(val)}€ (${((val / inc) * 100).toFixed(1)}% do Rend.)`;
+      return `${this.fmtMoney(val)}€`;
+    },
+    onFormGroupChange() {
+      const list = this.getCategoriesByGroup(this.txForm.group);
+      this.txForm.categoryId = list.length ? list[0].id : null;
+    },
+    openTxModal(catId = null, grpKey = "ESSENTIAL") {
+      const todayStr = new Date().toISOString().slice(0, 10);
+      let defaultDate = todayStr;
+      if (this.selectedMonth !== null) {
+        const calY = this.getCalYear(this.fiscalYear, this.selectedMonth);
+        const [ay, am] = this.getAccYearMonth(todayStr, this.cycleDay);
+        if (ay !== calY || am !== this.selectedMonth) {
+          defaultDate = this.getMonthBounds(calY, this.selectedMonth, this.cycleDay)[0];
+        }
+      }
+      this.txForm = {
+        id: null,
+        group: grpKey,
+        categoryId: catId,
+        amount: null,
+        date: defaultDate,
+        description: "",
+        member: this.cloudConfig.memberName || ""
+      };
+      if (!catId) this.onFormGroupChange();
+      this.showTxModal = true;
+    },
+    openEditTxModal(tx) {
+      const grp = this.getCatGroup(tx.categoryId);
+      this.txForm = {
+        id: tx.id,
+        group: grp,
+        categoryId: tx.categoryId,
+        amount: tx.amount,
+        date: tx.date,
+        description: tx.description,
+        member: tx.member || ""
+      };
+      this.showTxModal = true;
+    },
+    async saveTx() {
+      if (!this.txForm.amount || !this.txForm.categoryId || !this.txForm.date) return;
+      if (this.isCloudConfigured && !this.txForm.id) {
+        await this.pullFromCloud(false);
+      }
+      if (this.txForm.id) {
+        const idx = this.transactions.findIndex(t => t.id === this.txForm.id);
+        if (idx !== -1) this.transactions[idx] = { ...this.txForm };
+      } else {
+        this.transactions.push({ ...this.txForm, id: Date.now() });
+      }
+      const [ay, am] = this.getAccYearMonth(this.txForm.date, this.cycleDay);
+      this.selectedMonth = am;
+      this.fiscalYear = am >= 10 ? ay : ay - 1;
+      this.saveState(true);
+      this.showTxModal = false;
+    },
+    deleteTx(id) {
+      this.transactions = this.transactions.filter(t => t.id !== id);
+      this.saveState(true);
+    },
+    createCategory() {
+      const name = (this.newCat.name || "").trim();
+      if (!name) return;
+      const newId = this.categories.length ? Math.max(...this.categories.map(c => c.id)) + 1 : 1;
+      this.categories.push({ id: newId, name, group: this.newCat.group, icon: "category", monthlyBudget: 0 });
+      this.newCat.name = "";
+      this.saveState(true);
+    },
+    deleteCategory(id) {
+      this.categories = this.categories.filter(c => c.id !== id);
+      this.transactions = this.transactions.filter(t => t.categoryId !== id);
+      this.saveState(true);
+    },
+    getAnnualCell(gKey, mNum) {
+      return this.report.allFiscalTxs
+        .filter(t => this.getAccYearMonth(t.date, this.cycleDay)[1] === mNum && this.getCatGroup(t.categoryId) === gKey)
+        .reduce((acc, t) => acc + Number(t.amount), 0);
+    },
+    getAnnualRowTotal(gKey) {
+      return this.fiscalMonths.reduce((acc, m) => acc + this.getAnnualCell(gKey, m.num), 0);
+    },
+    getAnnualNetMonth(mNum) {
+      const inc = this.getAnnualCell("INCOME", mNum);
+      const out = ["SAVINGS", "ESSENTIAL", "NON_ESSENTIAL_REC", "NON_RECURRING"].reduce((a, g) => a + this.getAnnualCell(g, mNum), 0);
+      return inc - out;
+    },
+    getAnnualNetTotal() {
+      return this.fiscalMonths.reduce((acc, m) => acc + this.getAnnualNetMonth(m.num), 0);
+    },
+    exportJSON() {
+      const cleanExport = {
+        exportedAt: new Date().toISOString(),
+        cycleDay: this.cycleDay,
+        categories: this.categories,
+        transactions: this.transactions
+      };
+      const blob = new Blob([JSON.stringify(cleanExport, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `financas_backup_${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+    },
+    exportCSV() {
+      const headers = ["Data", "Grupo", "Categoria", "Valor", "Membro", "Nota"];
+      const rows = this.transactions
+        .slice()
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .map(t => {
+          const grpLabel = GROUPS[this.getCatGroup(t.categoryId)]?.label || "";
+          const catName = this.getCatName(t.categoryId);
+          const valFormatted = String(t.amount).replace(".", ",");
+          const desc = (t.description || "").replace(/"/g, '""');
+          const member = (t.member || "").replace(/"/g, '""');
+          return [t.date, `"${grpLabel}"`, `"${catName}"`, valFormatted, `"${member}"`, `"${desc}"`].join(";");
+        });
+
+      const csvContent = "\uFEFF" + [headers.join(";"), ...rows].join("\n");
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `financas_movimentos_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+    },
+    importJSON(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        try {
+          const parsed = JSON.parse(ev.target.result);
+          if (!Array.isArray(parsed.transactions)) {
+            alert("Ficheiro JSON inválido: lista de movimentos não encontrada.");
+            return;
+          }
+
+          const mergeMode = confirm(
+            "Como pretendes importar os dados?\n\n" +
+            "• OK = FUNDIR (mantém os movimentos atuais e acrescenta apenas os novos)\n" +
+            "• Cancelar = SUBSTITUIR TUDO pelos dados do ficheiro"
+          );
+
+          if (mergeMode) {
+            const existingIds = new Set(this.transactions.map(t => t.id));
+            const newTxs = parsed.transactions.filter(t => !existingIds.has(t.id));
+            this.transactions = [...this.transactions, ...newTxs];
+            alert(`Importação concluída: ${newTxs.length} novos movimentos adicionados.`);
+          } else {
+            this.categories = parsed.categories || INITIAL_CATEGORIES;
+            this.transactions = parsed.transactions || [];
+            if (parsed.cycleDay) this.cycleDay = parsed.cycleDay;
+            alert("Backup restaurado com sucesso!");
+          }
+
+          this.saveState(true);
+          this.showSyncModal = false;
+        } catch (err) {
+          alert("Erro ao ler o ficheiro JSON. Verifica se o ficheiro não está corrompido.");
+        } finally {
+          e.target.value = "";
+        }
+      };
+      reader.readAsText(file);
+    },
+    async pushToCloud(closeModal = false) {
+      this.syncError = "";
+      if (!this.isCloudConfigured) {
+        this.syncError = "Preenche o URL, a Key, o ID do Cofre e a Palavra-Passe de Encriptação.";
+        return;
+      }
+      this.isSyncing = true;
+      this.syncStatus = "A encriptar e enviar...";
+      try {
+        const cleanUrl = this.cloudConfig.url.trim().replace(/\/$/, "");
+        const cleanKey = this.cloudConfig.key.trim();
+        const plainData = {
+          categories: this.categories,
+          transactions: this.transactions,
+          cycleDay: this.cycleDay
+        };
+        const ciphertext = await encryptPayload(plainData, this.cloudConfig.secretPassphrase);
+
+        const headers = {
+          "apikey": cleanKey,
+          "Content-Type": "application/json",
+          "Prefer": "resolution=merge-duplicates"
+        };
+        if (!cleanKey.startsWith("sb_")) {
+          headers["Authorization"] = `Bearer ${cleanKey}`;
+        }
+
+        const res = await fetch(`${cleanUrl}/rest/v1/financas_vault`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            id: this.cloudConfig.vaultId.trim(),
+            ciphertext,
+            updated_at: new Date().toISOString()
+          })
+        });
+
+        if (!res.ok) {
+          const errText = await res.text();
+          throw new Error(`HTTP ${res.status}: ${errText}`);
+        }
+        this.saveState(false);
+        this.syncStatus = "Cofre Sincronizado (E2EE)";
+        if (closeModal) this.showSyncModal = false;
+      } catch (err) {
+        this.syncError = `Falha ao gravar no Supabase (${err.message}).`;
+        this.syncStatus = "Erro de Sincronização";
+      } finally {
+        this.isSyncing = false;
+      }
+    },
+    async pullFromCloud(closeModal = false) {
+      this.syncError = "";
+      if (!this.isCloudConfigured) {
+        this.syncError = "Preenche todos os campos do Cofre primeiro.";
+        return;
+      }
+      this.isSyncing = true;
+      this.syncStatus = "A desencriptar da Cloud...";
+      try {
+        const cleanUrl = this.cloudConfig.url.trim().replace(/\/$/, "");
+        const cleanKey = this.cloudConfig.key.trim();
+        const vaultId = encodeURIComponent(this.cloudConfig.vaultId.trim());
+
+        const headers = { "apikey": cleanKey };
+        if (!cleanKey.startsWith("sb_")) {
+          headers["Authorization"] = `Bearer ${cleanKey}`;
+        }
+
+        const res = await fetch(`${cleanUrl}/rest/v1/financas_vault?id=eq.${vaultId}&select=ciphertext,updated_at`, {
+          headers
+        });
+
+        if (!res.ok) {
+          const errText = await res.text();
+          throw new Error(`HTTP ${res.status}: ${errText}`);
+        }
+        const rows = await res.json();
+        if (rows && rows.length > 0 && rows[0].ciphertext) {
+          const decrypted = await decryptPayload(rows[0].ciphertext, this.cloudConfig.secretPassphrase);
+          this.categories = decrypted.categories || INITIAL_CATEGORIES;
+          this.transactions = decrypted.transactions || [];
+          this.cycleDay = decrypted.cycleDay || 26;
+          this.saveState(false);
+          this.syncStatus = "Cofre Atualizado (E2EE)";
+          if (closeModal) this.showSyncModal = false;
+        } else {
+          this.syncStatus = "Cofre ainda vazio na Cloud";
+        }
+      } catch (err) {
+        this.syncError = `Erro ao ler/desencriptar (${err.message}). Verifica a Palavra-Passe.`;
+        this.syncStatus = "Erro ao Desencriptar";
+      } finally {
+        this.isSyncing = false;
+      }
+    },
+    renderCharts() {
+      if (this.activeTab !== "DASHBOARD") return;
+      const outKeys = ["SAVINGS", "ESSENTIAL", "NON_ESSENTIAL_REC", "NON_RECURRING"];
+      const dLabels = outKeys.filter(k => this.report.groupTotals[k] > 0).map(k => GROUPS[k].label);
+      const dValues = outKeys.filter(k => this.report.groupTotals[k] > 0).map(k => this.report.groupTotals[k]);
+      const dColors = outKeys.filter(k => this.report.groupTotals[k] > 0).map(k => GROUPS[k].color);
+
+      Plotly.react("chart-donut", [{
+        type: "pie", labels: dLabels.length ? dLabels : ["Sem dados"], values: dValues.length ? dValues : [1],
+        hole: 0.58, marker: { colors: dValues.length ? dColors : ["#1e293b"] }, textinfo: dValues.length ? "percent" : "none"
+      }], { margin: { t: 10, b: 10, l: 10, r: 10 }, paper_bgcolor: "rgba(0,0,0,0)", font: { color: "#cbd5e1", size: 11 }, showlegend: true, legend: { orientation: "h", y: -0.15 } }, { displayModeBar: false, responsive: true });
+
+      const expCats = this.categories
+        .filter(c => c.group !== "INCOME" && (this.report.catTotals[c.id] || 0) > 0)
+        .map(c => ({ name: c.name, val: this.report.catTotals[c.id], color: GROUPS[c.group].color }))
+        .sort((a, b) => b.val - a.val).slice(0, 8).reverse();
+
+      Plotly.react("chart-bars", [{
+        type: "bar", orientation: "h", y: expCats.map(x => x.name), x: expCats.map(x => x.val),
+        marker: { color: expCats.map(x => x.color) }, text: expCats.map(x => `${Math.round(x.val)} €`), textposition: "auto"
+      }], { margin: { t: 10, b: 20, l: 130, r: 20 }, paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)", font: { color: "#cbd5e1", size: 11 }, xaxis: { gridcolor: "#1e293b" } }, { displayModeBar: false, responsive: true });
+
+      const mLabels = this.fiscalMonths.map(m => `${m.name}/${String(this.getCalYear(this.fiscalYear, m.num)).slice(-2)}`);
+      const incArr = this.fiscalMonths.map(m => this.getAnnualCell("INCOME", m.num));
+      const savArr = this.fiscalMonths.map(m => this.getAnnualCell("SAVINGS", m.num));
+      const expArr = this.fiscalMonths.map(m => ["ESSENTIAL", "NON_ESSENTIAL_REC", "NON_RECURRING"].reduce((a, g) => a + this.getAnnualCell(g, m.num), 0));
+
+      Plotly.react("chart-trend", [
+        { type: "bar", name: "Rendimento", x: mLabels, y: incArr, marker: { color: "#10b981" } },
+        { type: "bar", name: "Despesas", x: mLabels, y: expArr, marker: { color: "#f43f5e" } },
+        { type: "bar", name: "Poupança", x: mLabels, y: savArr, marker: { color: "#3b82f6" } }
+      ], { barmode: "group", margin: { t: 10, b: 30, l: 40, r: 10 }, paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)", font: { color: "#cbd5e1", size: 11 }, yaxis: { gridcolor: "#1e293b" }, legend: { orientation: "h", y: 1.15 } }, { displayModeBar: false, responsive: true });
+    }
+  }
+}).mount("#app");
+</script>
+</body>
+</html>
