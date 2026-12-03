@@ -27,7 +27,6 @@
     <div class="flex items-center gap-2">
       <span class="material-icons text-emerald-400">lock</span>
       <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">Finanças & Cash Flow</h1>
-      <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">BETA</span>
       <button @click="pullFromCloud(true)" class="text-[11px] px-2.5 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300 flex items-center gap-1 hover:bg-slate-700" title="Clica para forçar atualização">
         <span class="material-icons text-[13px]" :class="isSyncing ? 'animate-spin text-blue-400' : 'text-emerald-400'">sync</span>
         <span class="hidden sm:inline">{{ syncStatus }}</span>
@@ -36,9 +35,6 @@
     <div class="flex items-center gap-1 sm:gap-2">
       <button @click="showCatModal = true" class="px-2.5 py-1.5 text-xs sm:text-sm text-slate-300 hover:bg-slate-800 rounded-lg flex items-center gap-1">
         <span class="material-icons text-sm">category</span> <span class="hidden sm:inline">Categorias</span>
-      </button>
-      <button @click="showBudgetModal = true" class="px-2.5 py-1.5 text-xs sm:text-sm text-slate-300 hover:bg-slate-800 rounded-lg flex items-center gap-1">
-        <span class="material-icons text-sm">tune</span> <span class="hidden sm:inline">Orçamentos</span>
       </button>
       <button @click="showSyncModal = true" class="px-2.5 py-1.5 text-xs sm:text-sm rounded-lg flex items-center gap-1"
         :class="isCloudConfigured ? 'text-emerald-400 bg-emerald-950/40 border border-emerald-800/60' : 'text-amber-400 bg-amber-950/40 border border-amber-800/60'">
@@ -147,7 +143,7 @@
         </div>
         <div class="bg-slate-900 border border-slate-800 p-4 sm:p-5 rounded-2xl shadow-md">
           <h3 class="font-bold text-slate-100 text-base">Top 8 Maiores Rubricas do Período</h3>
-          <p class="text-xs text-slate-400 mb-2">Categorias com maior impacto no orçamento selecionado</p>
+          <p class="text-xs text-slate-400 mb-2">Categorias com maior impacto no período selecionado</p>
           <div id="chart-bars" class="w-full h-[260px]"></div>
         </div>
       </div>
@@ -212,16 +208,14 @@
 
         <div class="divide-y divide-slate-800/70">
           <div class="bg-slate-900/60 px-4 py-2 text-xs font-bold text-slate-400 flex items-center justify-between">
-            <span class="w-5/12">Categoria</span>
-            <span class="w-2/12 text-right">Orçamentado</span>
-            <span class="w-2/12 text-right">Desvio</span>
-            <span class="w-3/12 text-right">Total Real</span>
+            <span class="w-8/12">Categoria</span>
+            <span class="w-4/12 text-right">Total Real</span>
           </div>
 
           <div v-for="c in getCategoriesByGroup(gKey)" :key="c.id"
-            :class="(report.catTotals[c.id] > 0 || c.monthlyBudget > 0) ? 'opacity-100' : 'opacity-55'"
+            :class="(report.catTotals[c.id] > 0) ? 'opacity-100' : 'opacity-55'"
             class="px-4 py-2.5 flex items-center justify-between hover:bg-slate-800/40 transition">
-            <div class="w-5/12 flex items-center gap-1.5 overflow-hidden pr-2">
+            <div class="w-8/12 flex items-center gap-1.5 overflow-hidden pr-2">
               <span class="material-icons text-base shrink-0" :style="{ color: gInfo.color }">{{ c.icon }}</span>
               <span class="text-xs sm:text-sm font-medium text-slate-200 truncate">{{ c.name }}</span>
               <button @click="openTxModal(c.id, gKey)" class="text-slate-400 hover:text-white p-0.5" title="Adicionar movimento">
@@ -232,16 +226,7 @@
               </button>
             </div>
 
-            <span class="w-2/12 text-right text-xs text-slate-400">
-              {{ getCatBudget(c) > 0 ? fmtMoney(getCatBudget(c)) + ' €' : '—' }}
-            </span>
-
-            <span class="w-2/12 text-right text-xs font-medium"
-              :class="getCatDeviation(c, gKey) >= 0 ? 'text-emerald-400' : 'text-rose-400'">
-              {{ getCatBudget(c) > 0 ? (getCatDeviation(c, gKey) >= 0 ? '+' : '') + fmtMoney(getCatDeviation(c, gKey)) + ' €' : '—' }}
-            </span>
-
-            <span class="w-3/12 text-right text-xs sm:text-sm" :class="report.catTotals[c.id] > 0 ? 'font-bold text-white' : 'text-slate-500'">
+            <span class="w-4/12 text-right text-xs sm:text-sm" :class="report.catTotals[c.id] > 0 ? 'font-bold text-white' : 'text-slate-500'">
               {{ fmtMoney(report.catTotals[c.id] || 0) }} €
             </span>
           </div>
@@ -405,27 +390,7 @@
     </div>
   </div>
 
-  <!-- MODAL 3: ORÇAMENTOS MENSAIS -->
-  <div v-if="showBudgetModal" class="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4">
-    <div class="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-2xl p-5 max-h-[85vh] overflow-y-auto shadow-2xl">
-      <h2 class="text-lg font-bold text-white mb-1">Orçamentos Mensais Esperados</h2>
-      <p class="text-xs text-slate-400 mb-3">Define o valor previsto de cada rubrica para veres o Desvio automático.</p>
-
-      <div class="flex flex-col gap-2">
-        <div v-for="c in categories" :key="c.id" class="flex items-center justify-between border-b border-slate-800 pb-1.5">
-          <span class="text-xs sm:text-sm text-slate-200 w-3/5 truncate">{{ c.name }}</span>
-          <input type="number" step="0.01" v-model.number="c.monthlyBudget" @change="saveState(true)"
-            class="w-1/3 bg-slate-800 border border-slate-700 rounded p-1.5 text-right text-sm text-white">
-        </div>
-      </div>
-
-      <div class="flex justify-end mt-4">
-        <button @click="showBudgetModal = false" class="bg-blue-600 text-white px-5 py-2 rounded-full text-sm font-semibold">Concluído</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL 4: LICENÇA PRO / COFRE ENCRIPTADO E2EE & EXPORTAÇÃO/IMPORTAÇÃO -->
+  <!-- MODAL 3: LICENÇA PRO / COFRE ENCRIPTADO E2EE & EXPORTAÇÃO/IMPORTAÇÃO -->
   <div v-if="showSyncModal" class="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4">
     <div class="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-2xl p-5 shadow-2xl flex flex-col gap-4 max-h-[90vh] overflow-y-auto">
       <div class="flex items-center gap-2">
@@ -501,9 +466,9 @@ const { createApp } = Vue;
 // ============================================================================
 // CONFIGURAÇÃO DO BACKEND BLINDADO (SUPABASE RPC)
 // ============================================================================
-const STORAGE_KEY = "financas_pwa_beta";
+const STORAGE_KEY = "financas_pwa_data";
 const SUPABASE_URL = "https://isrxzrkirnjqelxfqusy.supabase.co";
-const SUPABASE_KEY = "sb_publishable_RUu98bySzUg82q6Gd55KBw_xuDqtJx8";
+const SUPABASE_KEY = "COLA_AQUI_A_TUA_CHAVE_sb_publishable_";
 
 // ============================================================================
 // MOTOR CRIPTOGRÁFICO WEB CRYPTO API (AES-256-GCM + PBKDF2 SHA-256)
@@ -592,7 +557,7 @@ const INITIAL_CATEGORIES = [
   ["Cafés", "NON_RECURRING", "local_cafe"], ["Sessão de Natal / Prendas", "NON_RECURRING", "card_giftcard"],
   ["Fotos escola / Visita de estudo", "NON_RECURRING", "photo_camera"], ["Aniversários Família", "NON_RECURRING", "cake"],
   ["Aniversários", "NON_RECURRING", "celebration"], ["IKEA / LEROY", "NON_RECURRING", "chair"], ["Carro / Arranjos / Bateria", "NON_RECURRING", "car_repair"]
-].map((c, idx) => ({ id: idx + 1, name: c[0], group: c[1], icon: c[2], monthlyBudget: 0 }));
+].map((c, idx) => ({ id: idx + 1, name: c[0], group: c[1], icon: c[2] }));
 
 createApp({
   data() {
@@ -619,10 +584,9 @@ createApp({
       transactions: [],
       showTxModal: false,
       showCatModal: false,
-      showBudgetModal: false,
       showSyncModal: false,
       isSyncing: false,
-      syncStatus: "Local (Beta)",
+      syncStatus: "Local",
       syncError: "",
       txForm: { id: null, group: "ESSENTIAL", categoryId: 13, amount: null, date: today, description: "", member: "" },
       newCat: { name: "", group: "ESSENTIAL" },
@@ -675,13 +639,10 @@ createApp({
       });
 
       const groupTotals = { INCOME: 0, SAVINGS: 0, ESSENTIAL: 0, NON_ESSENTIAL_REC: 0, NON_RECURRING: 0 };
-      const groupBudgets = { INCOME: 0, SAVINGS: 0, ESSENTIAL: 0, NON_ESSENTIAL_REC: 0, NON_RECURRING: 0 };
-      const factor = this.selectedMonth !== null ? 1 : 12;
 
       this.categories.forEach(c => {
         if (groupTotals[c.group] !== undefined) {
           groupTotals[c.group] += catTotals[c.id] || 0;
-          groupBudgets[c.group] += (Number(c.monthlyBudget) || 0) * factor;
         }
       });
 
@@ -704,7 +665,7 @@ createApp({
         }
       });
 
-      return { catTotals, catLastTx, groupTotals, groupBudgets, income, savings, essential, nonEssentialRec, nonRecurring, netCashFlow, savingsRate, ytdBalance, transactions: sortedTxs, allFiscalTxs };
+      return { catTotals, catLastTx, groupTotals, income, savings, essential, nonEssentialRec, nonRecurring, netCashFlow, savingsRate, ytdBalance, transactions: sortedTxs, allFiscalTxs };
     }
   },
   watch: {
@@ -775,25 +736,15 @@ createApp({
     getCatName(id) { const c = this.categories.find(x => x.id === id); return c ? c.name : "Categoria"; },
     getCatGroup(id) { const c = this.categories.find(x => x.id === id); return c ? c.group : "NON_RECURRING"; },
     getCatIcon(id) { const c = this.categories.find(x => x.id === id); return c ? c.icon : "receipt"; },
-    getCatBudget(c) { return (Number(c.monthlyBudget) || 0) * (this.selectedMonth !== null ? 1 : 12); },
-    getCatDeviation(c, gKey) {
-      const actual = this.report.catTotals[c.id] || 0;
-      const budget = this.getCatBudget(c);
-      return gKey === "INCOME" ? actual - budget : budget - actual;
-    },
     getGroupProgressPct(gKey) {
       const val = this.report.groupTotals[gKey] || 0;
-      const bud = this.report.groupBudgets[gKey] || 0;
       const inc = this.report.income || 0;
-      if (bud > 0) return Math.min(100, (val / bud) * 100);
       if (inc > 0) return Math.min(100, (val / inc) * 100);
       return 0;
     },
     getGroupProgressLabel(gKey) {
       const val = this.report.groupTotals[gKey] || 0;
-      const bud = this.report.groupBudgets[gKey] || 0;
       const inc = this.report.income || 0;
-      if (bud > 0) return `${Math.round(val)}€ / ${Math.round(bud)}€ (${Math.round((val / bud) * 100)}%)`;
       if (inc > 0) return `${this.fmtMoney(val)}€ (${((val / inc) * 100).toFixed(1)}% do Rend.)`;
       return `${this.fmtMoney(val)}€`;
     },
@@ -861,7 +812,7 @@ createApp({
       const name = (this.newCat.name || "").trim();
       if (!name) return;
       const newId = this.categories.length ? Math.max(...this.categories.map(c => c.id)) + 1 : 1;
-      this.categories.push({ id: newId, name, group: this.newCat.group, icon: "category", monthlyBudget: 0 });
+      this.categories.push({ id: newId, name, group: this.newCat.group, icon: "category" });
       this.newCat.name = "";
       this.saveState(true);
     },
@@ -967,7 +918,7 @@ createApp({
         return;
       }
       if (SUPABASE_KEY.startsWith("COLA_AQUI")) {
-        this.syncError = "Falta colar a chave sb_publishable_ na constante SUPABASE_KEY do ficheiro beta.html.";
+        this.syncError = "Falta colar a chave sb_publishable_ na constante SUPABASE_KEY do ficheiro index.html.";
         return;
       }
       this.isSyncing = true;
@@ -1018,7 +969,7 @@ createApp({
         return;
       }
       if (SUPABASE_KEY.startsWith("COLA_AQUI")) {
-        this.syncError = "Falta colar a chave sb_publishable_ na constante SUPABASE_KEY do ficheiro beta.html.";
+        this.syncError = "Falta colar a chave sb_publishable_ na constante SUPABASE_KEY do ficheiro index.html.";
         return;
       }
       this.isSyncing = true;
