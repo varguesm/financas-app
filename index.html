@@ -11,6 +11,8 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-title" content="FinVault">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://unpkg.com https://cdn.plot.ly; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://isrxzrkirnjqelxfqusy.supabase.co; base-uri 'self'; form-action 'self';">
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
@@ -594,7 +596,8 @@ createApp({
       syncError: "",
       txForm: { id: null, group: "ESSENTIAL", categoryId: 13, amount: null, date: today, description: "", member: "" },
       newCat: { name: "", group: "ESSENTIAL" },
-      cloudConfig: { licenseKey: "", secretPassphrase: "", memberName: "" }
+      cloudConfig: { licenseKey: "", secretPassphrase: "", memberName: "" },
+      lastVaultUpdatedAt: null
     };
   },
   computed: {
@@ -683,10 +686,11 @@ createApp({
       this.categories = parsed.categories || INITIAL_CATEGORIES;
       this.transactions = parsed.transactions || [];
       this.cycleDay = parsed.cycleDay || 26;
+      this.lastVaultUpdatedAt = parsed.lastVaultUpdatedAt || null;
       if (parsed.cloudConfig) {
         this.cloudConfig = {
           licenseKey: parsed.cloudConfig.licenseKey || "",
-          secretPassphrase: parsed.cloudConfig.secretPassphrase || "",
+          secretPassphrase: sessionStorage.getItem("finvault_session_key") || "",
           memberName: parsed.cloudConfig.memberName || ""
         };
       }
@@ -704,15 +708,22 @@ createApp({
     }
   },
   methods: {
-    saveState(pushRemote = false) {
+    saveState(pushRemote = false, deletedTxId = null) {
+      if (this.cloudConfig.secretPassphrase) {
+        sessionStorage.setItem("finvault_session_key", this.cloudConfig.secretPassphrase);
+      }
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
         categories: this.categories,
         transactions: this.transactions,
         cycleDay: this.cycleDay,
-        cloudConfig: this.cloudConfig
+        lastVaultUpdatedAt: this.lastVaultUpdatedAt,
+        cloudConfig: {
+          licenseKey: this.cloudConfig.licenseKey,
+          memberName: this.cloudConfig.memberName
+        }
       }));
       if (pushRemote && this.isCloudConfigured) {
-        this.pushToCloud(false);
+        this.pushToCloud(false, deletedTxId);
       } else {
         this.syncStatus = "Guardado Localmente";
       }
@@ -793,9 +804,6 @@ createApp({
     },
     async saveTx() {
       if (!this.txForm.amount || !this.txForm.categoryId || !this.txForm.date) return;
-      if (this.isCloudConfigured && !this.txForm.id) {
-        await this.pullFromCloud(false);
-      }
       if (this.txForm.id) {
         const idx = this.transactions.findIndex(t => t.id === this.txForm.id);
         if (idx !== -1) this.transactions[idx] = { ...this.txForm };
@@ -810,7 +818,7 @@ createApp({
     },
     deleteTx(id) {
       this.transactions = this.transactions.filter(t => t.id !== id);
-      this.saveState(true);
+      this.saveState(true, id);
     },
     createCategory() {
       const name = (this.newCat.name || "").trim();
@@ -915,7 +923,7 @@ createApp({
       };
       reader.readAsText(file);
     },
-    async pushToCloud(closeModal = false) {
+    async pushToCloud(closeModal = false, deletedTxId = null) {
       this.syncError = "";
       if (!this.isCloudConfigured) {
         this.syncError = "Insere a Chave de Licença e a Palavra-Passe de Encriptação.";
@@ -948,13 +956,28 @@ createApp({
           headers,
           body: JSON.stringify({
             p_license_key: this.cloudConfig.licenseKey.trim(),
-            p_ciphertext: ciphertext
+            p_ciphertext: ciphertext,
+            p_expected_updated_at: this.lastVaultUpdatedAt
           })
         });
 
         const data = await res.json();
         if (!res.ok) {
           throw new Error(data.message || `HTTP ${res.status}`);
+        }
+
+        if (data.status === "conflict") {
+          const localTxs = [...this.transactions];
+          await this.pullFromCloud(false);
+          const mergedMap = new Map(this.transactions.map(t => [t.id, t]));
+          localTxs.forEach(t => mergedMap.set(t.id, t));
+          if (deletedTxId) mergedMap.delete(deletedTxId);
+          this.transactions = Array.from(mergedMap.values());
+          return await this.pushToCloud(closeModal, deletedTxId);
+        }
+
+        if (data.updated_at) {
+          this.lastVaultUpdatedAt = data.updated_at;
         }
         this.saveState(false);
         this.syncStatus = "Cofre Sincronizado (E2EE)";
@@ -1004,10 +1027,12 @@ createApp({
           this.categories = decrypted.categories || INITIAL_CATEGORIES;
           this.transactions = decrypted.transactions || [];
           this.cycleDay = decrypted.cycleDay || 26;
+          this.lastVaultUpdatedAt = data.updated_at || null;
           this.saveState(false);
           this.syncStatus = "Cofre Atualizado (E2EE)";
           if (closeModal) this.showSyncModal = false;
         } else {
+          this.lastVaultUpdatedAt = null;
           this.syncStatus = "Licença válida (Cofre ainda vazio)";
           if (closeModal) this.showSyncModal = false;
         }
