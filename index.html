@@ -22,6 +22,9 @@
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
     .material-icons { font-size: 20px; line-height: 1; vertical-align: middle; }
+    .js-plotly-plot .plotly, .js-plotly-plot .plotly .main-svg {
+      touch-action: pan-y !important;
+    }
     [v-cloak] { display: none; }
   </style>
 </head>
@@ -1045,15 +1048,34 @@ createApp({
     },
     renderCharts() {
       if (this.activeTab !== "DASHBOARD") return;
+
+      const isMobile = window.innerWidth < 768;
+      const plotConfig = {
+        displayModeBar: false,
+        responsive: true,
+        scrollZoom: false
+      };
+
       const outKeys = ["SAVINGS", "ESSENTIAL", "NON_ESSENTIAL_REC", "NON_RECURRING"];
       const dLabels = outKeys.filter(k => this.report.groupTotals[k] > 0).map(k => GROUPS[k].label);
       const dValues = outKeys.filter(k => this.report.groupTotals[k] > 0).map(k => this.report.groupTotals[k]);
       const dColors = outKeys.filter(k => this.report.groupTotals[k] > 0).map(k => GROUPS[k].color);
 
       Plotly.react("chart-donut", [{
-        type: "pie", labels: dLabels.length ? dLabels : ["Sem dados"], values: dValues.length ? dValues : [1],
-        hole: 0.58, marker: { colors: dValues.length ? dColors : ["#1e293b"] }, textinfo: dValues.length ? "percent" : "none"
-      }], { margin: { t: 10, b: 10, l: 10, r: 10 }, paper_bgcolor: "rgba(0,0,0,0)", font: { color: "#cbd5e1", size: 11 }, showlegend: true, legend: { orientation: "h", y: -0.15 } }, { displayModeBar: false, responsive: true });
+        type: "pie",
+        labels: dLabels.length ? dLabels : ["Sem dados"],
+        values: dValues.length ? dValues : [1],
+        hole: 0.58,
+        marker: { colors: dValues.length ? dColors : ["#1e293b"] },
+        textinfo: dValues.length ? "percent" : "none"
+      }], {
+        margin: { t: 10, b: 10, l: 10, r: 10 },
+        paper_bgcolor: "rgba(0,0,0,0)",
+        font: { color: "#cbd5e1", size: 11 },
+        showlegend: true,
+        legend: { orientation: "h", y: -0.15 },
+        dragmode: false
+      }, plotConfig);
 
       const expCats = this.categories
         .filter(c => c.group !== "INCOME" && (this.report.catTotals[c.id] || 0) > 0)
@@ -1061,9 +1083,22 @@ createApp({
         .sort((a, b) => b.val - a.val).slice(0, 8).reverse();
 
       Plotly.react("chart-bars", [{
-        type: "bar", orientation: "h", y: expCats.map(x => x.name), x: expCats.map(x => x.val),
-        marker: { color: expCats.map(x => x.color) }, text: expCats.map(x => `${Math.round(x.val)} €`), textposition: "auto"
-      }], { margin: { t: 10, b: 20, l: 130, r: 20 }, paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)", font: { color: "#cbd5e1", size: 11 }, xaxis: { gridcolor: "#1e293b" } }, { displayModeBar: false, responsive: true });
+        type: "bar",
+        orientation: "h",
+        y: expCats.map(x => x.name),
+        x: expCats.map(x => x.val),
+        marker: { color: expCats.map(x => x.color) },
+        text: expCats.map(x => `${Math.round(x.val)} €`),
+        textposition: "auto"
+      }], {
+        margin: { t: 10, b: 20, l: isMobile ? 105 : 130, r: 20 },
+        paper_bgcolor: "rgba(0,0,0,0)",
+        plot_bgcolor: "rgba(0,0,0,0)",
+        font: { color: "#cbd5e1", size: 11 },
+        xaxis: { gridcolor: "#1e293b", fixedrange: true },
+        yaxis: { fixedrange: true },
+        dragmode: false
+      }, plotConfig);
 
       const mLabels = this.fiscalMonths.map(m => `${m.name}/${String(this.getCalYear(this.fiscalYear, m.num)).slice(-2)}`);
       const incArr = this.fiscalMonths.map(m => this.getAnnualCell("INCOME", m.num));
@@ -1074,7 +1109,17 @@ createApp({
         { type: "bar", name: "Rendimento", x: mLabels, y: incArr, marker: { color: "#10b981" } },
         { type: "bar", name: "Despesas", x: mLabels, y: expArr, marker: { color: "#f43f5e" } },
         { type: "bar", name: "Poupança", x: mLabels, y: savArr, marker: { color: "#3b82f6" } }
-      ], { barmode: "group", margin: { t: 10, b: 30, l: 40, r: 10 }, paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)", font: { color: "#cbd5e1", size: 11 }, yaxis: { gridcolor: "#1e293b" }, legend: { orientation: "h", y: 1.15 } }, { displayModeBar: false, responsive: true });
+      ], {
+        barmode: "group",
+        margin: { t: 10, b: 30, l: 40, r: 10 },
+        paper_bgcolor: "rgba(0,0,0,0)",
+        plot_bgcolor: "rgba(0,0,0,0)",
+        font: { color: "#cbd5e1", size: 11 },
+        xaxis: { fixedrange: true },
+        yaxis: { gridcolor: "#1e293b", fixedrange: true },
+        legend: { orientation: "h", y: 1.15 },
+        dragmode: false
+      }, plotConfig);
     }
   }
 }).mount("#app");
