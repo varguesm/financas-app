@@ -22,9 +22,7 @@
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
     .material-icons { font-size: 20px; line-height: 1; vertical-align: middle; }
-    .js-plotly-plot .plotly, .js-plotly-plot .plotly .main-svg {
-      touch-action: pan-y !important;
-    }
+    .js-plotly-plot .plotly, .js-plotly-plot .plotly .main-svg { touch-action: pan-y !important; }
     [v-cloak] { display: none; }
   </style>
 </head>
@@ -443,20 +441,32 @@
         </div>
       </div>
 
-      <!-- Exportação e Importação de Dados -->
+      <!-- Exportação e Importação de Dados (Exclusivo Licença Pro) -->
       <div class="bg-slate-800/40 border border-slate-700/70 p-3.5 rounded-xl flex flex-col gap-2">
-        <div class="font-bold text-xs uppercase text-slate-400">2. Exportação e Importação de Dados</div>
-        <p class="text-[11px] text-slate-400">O backup JSON exporta apenas movimentos e categorias (sem licenças ou passwords).</p>
-        <div class="flex flex-wrap gap-2">
-          <button @click="exportJSON" class="bg-slate-700 hover:bg-slate-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1">
+        <div class="flex items-center justify-between">
+          <div class="font-bold text-xs uppercase text-slate-400">2. Exportação e Importação de Dados</div>
+          <span v-if="!isCloudConfigured" class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-amber-950/80 border border-amber-700/60 text-amber-400 flex items-center gap-1">
+            <span class="material-icons text-[12px]">lock</span> Exclusivo Pro
+          </span>
+        </div>
+
+        <p v-if="!isCloudConfigured" class="text-[11px] text-amber-300/90 leading-relaxed">
+          Ativa uma Chave de Licença acima para desbloquear o Backup JSON, a exportação para Excel (CSV) e a importação de dados entre dispositivos.
+        </p>
+        <p v-else class="text-[11px] text-slate-400">
+          O backup JSON exporta apenas movimentos e categorias (sem licenças ou passwords).
+        </p>
+
+        <div class="flex flex-wrap gap-2" :class="!isCloudConfigured ? 'opacity-45 pointer-events-none select-none' : ''">
+          <button @click="exportJSON" :disabled="!isCloudConfigured" class="bg-slate-700 hover:bg-slate-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1">
             <span class="material-icons text-sm">download</span> Backup JSON
           </button>
-          <button @click="exportCSV" class="bg-emerald-800/70 hover:bg-emerald-700 text-emerald-100 border border-emerald-700/60 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1">
+          <button @click="exportCSV" :disabled="!isCloudConfigured" class="bg-emerald-800/70 hover:bg-emerald-700 text-emerald-100 border border-emerald-700/60 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1">
             <span class="material-icons text-sm">table_view</span> Exportar Excel (CSV)
           </button>
           <label class="bg-slate-700 hover:bg-slate-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer">
             <span class="material-icons text-sm">upload</span> Importar JSON
-            <input type="file" accept=".json" @change="importJSON" class="hidden">
+            <input type="file" accept=".json" :disabled="!isCloudConfigured" @change="importJSON" class="hidden">
           </label>
         </div>
       </div>
@@ -853,6 +863,10 @@ createApp({
       return this.fiscalMonths.reduce((acc, m) => acc + this.getAnnualNetMonth(m.num), 0);
     },
     exportJSON() {
+      if (!this.isCloudConfigured) {
+        this.syncError = "Funcionalidade exclusiva da Licença Pro.";
+        return;
+      }
       const cleanExport = {
         exportedAt: new Date().toISOString(),
         cycleDay: this.cycleDay,
@@ -866,6 +880,10 @@ createApp({
       a.click();
     },
     exportCSV() {
+      if (!this.isCloudConfigured) {
+        this.syncError = "Funcionalidade exclusiva da Licença Pro.";
+        return;
+      }
       const headers = ["Data", "Grupo", "Categoria", "Valor", "Membro", "Nota"];
       const rows = this.transactions
         .slice()
@@ -887,6 +905,11 @@ createApp({
       a.click();
     },
     importJSON(e) {
+      if (!this.isCloudConfigured) {
+        this.syncError = "Funcionalidade exclusiva da Licença Pro.";
+        e.target.value = "";
+        return;
+      }
       const file = e.target.files[0];
       if (!file) return;
       const reader = new FileReader();
@@ -971,11 +994,16 @@ createApp({
 
         if (data.status === "conflict") {
           const localTxs = [...this.transactions];
+          const localCats = [...this.categories];
           await this.pullFromCloud(false);
-          const mergedMap = new Map(this.transactions.map(t => [t.id, t]));
-          localTxs.forEach(t => mergedMap.set(t.id, t));
-          if (deletedTxId) mergedMap.delete(deletedTxId);
-          this.transactions = Array.from(mergedMap.values());
+          const mergedTxMap = new Map(this.transactions.map(t => [t.id, t]));
+          localTxs.forEach(t => mergedTxMap.set(t.id, t));
+          if (deletedTxId) mergedTxMap.delete(deletedTxId);
+          this.transactions = Array.from(mergedTxMap.values());
+
+          const mergedCatMap = new Map(this.categories.map(c => [c.id, c]));
+          localCats.forEach(c => mergedCatMap.set(c.id, c));
+          this.categories = Array.from(mergedCatMap.values());
           return await this.pushToCloud(closeModal, deletedTxId);
         }
 
