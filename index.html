@@ -419,12 +419,12 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <div>
             <label class="text-[11px] text-blue-400 font-semibold">Chave de Licença</label>
-            <input type="text" v-model="cloudConfig.licenseKey" @input="licenseVerified = false" placeholder="Ex: FV-XXXX-XXXX" class="w-full bg-slate-900 border border-blue-700/70 rounded p-2 text-xs text-white mt-0.5 uppercase">
+            <input type="text" v-model="cloudConfig.licenseKey" @input="onLicenseInput" placeholder="Ex: FV-XXXX-XXXX" class="w-full bg-slate-900 border border-blue-700/70 rounded p-2 text-xs text-white mt-0.5 uppercase">
           </div>
           <div>
             <label class="text-[11px] text-emerald-400 font-semibold">Palavra-Passe (mín. 8 car.)</label>
             <div class="relative mt-0.5">
-              <input :type="showPassphrase ? 'text' : 'password'" v-model="cloudConfig.secretPassphrase" placeholder="Senha secreta familiar" class="w-full bg-slate-900 border border-emerald-700/70 rounded p-2 pr-8 text-xs text-white">
+              <input :type="showPassphrase ? 'text' : 'password'" v-model="cloudConfig.secretPassphrase" :placeholder="vaultKey ? '•••••••• (Chave ativa em IndexedDB)' : 'Senha secreta familiar'" class="w-full bg-slate-900 border border-emerald-700/70 rounded p-2 pr-8 text-xs text-white">
               <button type="button" @click="showPassphrase = !showPassphrase" class="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white" :title="showPassphrase ? 'Ocultar senha' : 'Mostrar senha'">
                 <span class="material-icons text-base">{{ showPassphrase ? 'visibility_off' : 'visibility' }}</span>
               </button>
@@ -433,7 +433,7 @@
         </div>
 
         <label class="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer select-none">
-          <input type="checkbox" v-model="cloudConfig.rememberPassphrase" @change="saveState(false)" class="rounded bg-slate-900 border-slate-600 text-emerald-500">
+          <input type="checkbox" v-model="cloudConfig.rememberPassphrase" @change="onRememberChange" class="rounded bg-slate-900 border-slate-600 text-emerald-500">
           <span>Memorizar palavra-passe neste dispositivo (desmarca em computadores partilhados)</span>
         </label>
 
@@ -503,13 +503,63 @@ const SUPABASE_URL = "https://isrxzrkirnjqelxfqusy.supabase.co";
 const SUPABASE_KEY = "sb_publishable_RUu98bySzUg82q6Gd55KBw_xuDqtJx8";
 
 // ============================================================================
+// ARMAZENAMENTO SEGURO DE CRYPTOKEY NÃO-EXPORTÁVEL (INDEXEDDB)
+// ============================================================================
+const IDB_NAME = "finvault_keystore";
+const IDB_STORE = "keys";
+
+function openKeyDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(IDB_STORE)) {
+        req.result.createObjectStore(IDB_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function saveVaultKeyToIDB(record) {
+  const db = await openKeyDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(IDB_STORE, "readwrite");
+    tx.objectStore(IDB_STORE).put(record, "primary_vault_key");
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function loadVaultKeyFromIDB() {
+  const db = await openKeyDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(IDB_STORE, "readonly");
+    const req = tx.objectStore(IDB_STORE).get("primary_vault_key");
+    req.onsuccess = () => resolve(req.result || null);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function clearVaultKeyFromIDB() {
+  const db = await openKeyDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(IDB_STORE, "readwrite");
+    tx.objectStore(IDB_STORE).delete("primary_vault_key");
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+// ============================================================================
 // MOTOR CRIPTOGRÁFICO WEB CRYPTO API (AES-256-GCM + PBKDF2 SHA-256)
 // ============================================================================
-async function deriveAESKey(passphrase, saltBytes, iterations = 150000) {
+async function deriveAESKey(passphrase, saltBytes, iterations = 600000) {
   const enc = new TextEncoder();
   const baseKey = await window.crypto.subtle.importKey(
     "raw", enc.encode(passphrase), { name: "PBKDF2" }, false, ["deriveKey"]
   );
+  // extractable: false -> impossível exportar os bytes da chave via DevTools/JS
   return window.crypto.subtle.deriveKey(
     { name: "PBKDF2", salt: saltBytes, iterations, hash: "SHA-256" },
     baseKey,
@@ -532,30 +582,23 @@ function base64ToBytes(b64) {
   return bytes;
 }
 
-async function encryptPayload(dataObj, passphrase) {
-  const salt = window.crypto.getRandomValues(new Uint8Array(16));
+async function encryptWithKey(dataObj, cryptoKey, saltB64, iterations = 600000) {
   const iv = window.crypto.getRandomValues(new Uint8Array(12));
-  const iterations = 600000;
-  const key = await deriveAESKey(passphrase, salt, iterations);
   const encoded = new TextEncoder().encode(JSON.stringify(dataObj));
-  const cipherBuffer = await window.crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, encoded);
+  const cipherBuffer = await window.crypto.subtle.encrypt({ name: "AES-GCM", iv }, cryptoKey, encoded);
   return JSON.stringify({
     v: 2,
     iter: iterations,
-    salt: bytesToBase64(salt),
+    salt: saltB64,
     iv: bytesToBase64(iv),
     ct: bytesToBase64(new Uint8Array(cipherBuffer))
   });
 }
 
-async function decryptPayload(cipherString, passphrase) {
-  const pkg = JSON.parse(cipherString);
-  const salt = base64ToBytes(pkg.salt);
+async function decryptWithKey(pkg, cryptoKey) {
   const iv = base64ToBytes(pkg.iv);
   const ct = base64ToBytes(pkg.ct);
-  const iterations = Number(pkg.iter) || 150000;
-  const key = await deriveAESKey(passphrase, salt, iterations);
-  const plainBuffer = await window.crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ct);
+  const plainBuffer = await window.crypto.subtle.decrypt({ name: "AES-GCM", iv }, cryptoKey, ct);
   return JSON.parse(new TextDecoder().decode(plainBuffer));
 }
 
@@ -648,6 +691,9 @@ createApp({
       txForm: { id: null, group: "ESSENTIAL", categoryId: firstEssential ? firstEssential.id : 1, amount: null, date: today, description: "", member: "" },
       newCat: { name: "", group: "ESSENTIAL" },
       cloudConfig: { licenseKey: "", secretPassphrase: "", memberName: "", rememberPassphrase: true },
+      vaultKey: null,
+      vaultSalt: null,
+      vaultIter: 600000,
       licenseVerified: false,
       lastVaultUpdatedAt: null,
       deletedTxIds: [],
@@ -663,13 +709,13 @@ createApp({
       return (this.cloudConfig.secretPassphrase || "").trim();
     },
     isCloudConfigured() {
-      return Boolean(this.cleanLicenseKey && this.cleanPassphrase);
+      return Boolean(this.cleanLicenseKey && (this.cleanPassphrase || this.vaultKey));
     },
     isProUnlocked() {
       return this.isCloudConfigured && this.licenseVerified;
     },
     hasLicenseOnly() {
-      return Boolean(this.cleanLicenseKey && !this.cleanPassphrase);
+      return Boolean(this.cleanLicenseKey && !this.cleanPassphrase && !this.vaultKey);
     },
     periodBoundsText() {
       if (this.selectedMonth !== null) {
@@ -746,7 +792,7 @@ createApp({
     report: { handler() { this.$nextTick(() => this.renderCharts()); }, deep: true },
     activeTab(val) { if (val === "DASHBOARD") this.$nextTick(() => this.renderCharts()); }
   },
-  mounted() {
+  async mounted() {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved) {
       const parsed = JSON.parse(saved);
@@ -764,11 +810,26 @@ createApp({
           : true;
         this.cloudConfig = {
           licenseKey: (parsed.cloudConfig.licenseKey || "").trim().toUpperCase(),
-          secretPassphrase: ((remember ? parsed.cloudConfig.secretPassphrase : "") || sessionStorage.getItem("finvault_session_key") || "").trim(),
+          secretPassphrase: "",
           memberName: parsed.cloudConfig.memberName || "",
           rememberPassphrase: remember
         };
       }
+      sessionStorage.removeItem("finvault_session_key");
+
+      if (this.cloudConfig.rememberPassphrase && this.cleanLicenseKey) {
+        try {
+          const rec = await loadVaultKeyFromIDB();
+          if (rec && rec.key && rec.salt) {
+            this.vaultKey = rec.key;
+            this.vaultSalt = rec.salt;
+            this.vaultIter = rec.iter || 600000;
+          }
+        } catch (e) {
+          console.warn("IndexedDB indisponível:", e);
+        }
+      }
+
       if (this.hasLicenseOnly) {
         this.syncStatus = "Cofre Bloqueado (Inserir Senha)";
       }
@@ -800,12 +861,26 @@ createApp({
     window.addEventListener("online", autoSyncHandler);
   },
   methods: {
-    logoutAndClearDevice() {
+    onLicenseInput() {
+      this.licenseVerified = false;
+      this.vaultKey = null;
+      this.vaultSalt = null;
+    },
+    async onRememberChange() {
+      if (!this.cloudConfig.rememberPassphrase) {
+        await clearVaultKeyFromIDB().catch(() => {});
+      } else if (this.vaultKey && this.vaultSalt) {
+        await saveVaultKeyToIDB({ key: this.vaultKey, salt: this.vaultSalt, iter: this.vaultIter }).catch(() => {});
+      }
+      this.saveState(false);
+    },
+    async logoutAndClearDevice() {
       const confirmed = confirm(
         "Tens a certeza que queres limpar todos os dados e credenciais deste dispositivo?\n\n" +
         "Os dados já sincronizados na cloud permanecem seguros e podem ser recuperados novamente com a tua Chave de Licença e Palavra-Passe."
       );
       if (!confirmed) return;
+      await clearVaultKeyFromIDB().catch(() => {});
       localStorage.removeItem(STORAGE_KEY);
       sessionStorage.removeItem("finvault_session_key");
       window.location.reload();
@@ -818,11 +893,6 @@ createApp({
       if (pushRemote) {
         this.hasPendingSync = true;
       }
-      const cleanPass = this.cleanPassphrase;
-      const cleanKey = this.cleanLicenseKey;
-      if (cleanPass) {
-        sessionStorage.setItem("finvault_session_key", cleanPass);
-      }
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
         categories: this.categories,
         transactions: this.transactions,
@@ -833,8 +903,7 @@ createApp({
         hasPendingSync: this.hasPendingSync,
         licenseVerified: this.licenseVerified,
         cloudConfig: {
-          licenseKey: cleanKey,
-          secretPassphrase: this.cloudConfig.rememberPassphrase ? cleanPass : "",
+          licenseKey: this.cleanLicenseKey,
           memberName: this.cloudConfig.memberName,
           rememberPassphrase: this.cloudConfig.rememberPassphrase
         }
@@ -1146,7 +1215,8 @@ createApp({
         this.syncError = "Insere a Chave de Licença e a Palavra-Passe de Encriptação.";
         return;
       }
-      if (this.cleanPassphrase.length < 8) {
+      const typedPass = this.cleanPassphrase;
+      if (typedPass && typedPass.length < 8) {
         this.syncError = "A Palavra-Passe de Encriptação deve ter pelo menos 8 caracteres.";
         return;
       }
@@ -1157,6 +1227,21 @@ createApp({
       this.isSyncing = true;
       this.syncStatus = "A sincronizar...";
       try {
+        let activeKey = this.vaultKey;
+        let activeSalt = this.vaultSalt;
+        let activeIter = this.vaultIter || 600000;
+
+        if (typedPass) {
+          const saltBytes = window.crypto.getRandomValues(new Uint8Array(16));
+          activeSalt = bytesToBase64(saltBytes);
+          activeIter = 600000;
+          activeKey = await deriveAESKey(typedPass, saltBytes, activeIter);
+        }
+
+        if (!activeKey || !activeSalt) {
+          throw new Error("Insere a Palavra-Passe de Encriptação para desbloquear o cofre.");
+        }
+
         const plainData = {
           categories: this.categories,
           transactions: this.transactions,
@@ -1164,7 +1249,7 @@ createApp({
           deletedTxIds: this.deletedTxIds,
           deletedCatIds: this.deletedCatIds
         };
-        const ciphertext = await encryptPayload(plainData, this.cleanPassphrase);
+        const ciphertext = await encryptWithKey(plainData, activeKey, activeSalt, activeIter);
 
         const headers = {
           "apikey": SUPABASE_KEY,
@@ -1201,6 +1286,14 @@ createApp({
           }
           throw new Error("Conflito de sincronização persistente. Tenta novamente.");
         }
+
+        this.vaultKey = activeKey;
+        this.vaultSalt = activeSalt;
+        this.vaultIter = activeIter;
+        if (this.cloudConfig.rememberPassphrase) {
+          await saveVaultKeyToIDB({ key: activeKey, salt: activeSalt, iter: activeIter }).catch(() => {});
+        }
+        this.cloudConfig.secretPassphrase = "";
 
         if (data.updated_at) {
           this.lastVaultUpdatedAt = data.updated_at;
@@ -1267,7 +1360,34 @@ createApp({
         this.licenseVerified = true;
 
         if (data && data.ciphertext) {
-          const decrypted = await decryptPayload(data.ciphertext, this.cleanPassphrase);
+          const pkg = JSON.parse(data.ciphertext);
+          const pkgIter = Number(pkg.iter) || 150000;
+          const typedPass = this.cleanPassphrase;
+          let decryptKey = null;
+
+          if (typedPass) {
+            decryptKey = await deriveAESKey(typedPass, base64ToBytes(pkg.salt), pkgIter);
+          } else if (this.vaultKey && this.vaultSalt === pkg.salt && this.vaultIter === pkgIter) {
+            decryptKey = this.vaultKey;
+          } else {
+            this.vaultKey = null;
+            this.vaultSalt = null;
+            await clearVaultKeyFromIDB().catch(() => {});
+            const err = new Error("Palavra-passe alterada noutro dispositivo. Insere a nova senha.");
+            err.isKeyMismatch = true;
+            throw err;
+          }
+
+          const decrypted = await decryptWithKey(pkg, decryptKey);
+
+          this.vaultKey = decryptKey;
+          this.vaultSalt = pkg.salt;
+          this.vaultIter = pkgIter;
+          if (this.cloudConfig.rememberPassphrase) {
+            await saveVaultKeyToIDB({ key: decryptKey, salt: pkg.salt, iter: pkgIter }).catch(() => {});
+          }
+          this.cloudConfig.secretPassphrase = "";
+
           this.mergeVaultState(decrypted);
           this.lastVaultUpdatedAt = data.updated_at || null;
           this.saveState(false);
@@ -1300,6 +1420,9 @@ createApp({
         if (err && err.name === "OperationError") {
           this.syncError = "Palavra-passe de encriptação incorreta.";
           this.syncStatus = "Password Incorreta";
+        } else if (err && err.isKeyMismatch) {
+          this.syncError = err.message;
+          this.syncStatus = "Cofre Bloqueado (Inserir Senha)";
         } else {
           this.syncError = `Erro: ${err.message || "Falha ao sincronizar"}`;
           this.syncStatus = "Erro de Licença / Password";
