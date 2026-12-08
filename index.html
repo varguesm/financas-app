@@ -44,9 +44,9 @@
         <span class="material-icons text-sm">category</span> <span class="hidden sm:inline">Categorias</span>
       </button>
       <button @click="showSyncModal = true" class="px-2.5 py-1.5 text-xs sm:text-sm rounded-lg flex items-center gap-1"
-        :class="isCloudConfigured ? 'text-emerald-400 bg-emerald-950/40 border border-emerald-800/60' : (hasLicenseOnly ? 'text-rose-400 bg-rose-950/50 border border-rose-700/70 animate-pulse' : 'text-amber-400 bg-amber-950/40 border border-amber-800/60')">
-        <span class="material-icons text-sm">{{ isCloudConfigured ? 'enhanced_encryption' : (hasLicenseOnly ? 'lock_open' : 'vpn_key') }}</span>
-        <span class="hidden sm:inline">{{ isCloudConfigured ? 'Licença Ativa' : (hasLicenseOnly ? 'Desbloquear Cofre' : 'Ativar Licença') }}</span>
+        :class="isProUnlocked ? 'text-emerald-400 bg-emerald-950/40 border border-emerald-800/60' : (hasLicenseOnly ? 'text-rose-400 bg-rose-950/50 border border-rose-700/70 animate-pulse' : 'text-amber-400 bg-amber-950/40 border border-amber-800/60')">
+        <span class="material-icons text-sm">{{ isProUnlocked ? 'enhanced_encryption' : (hasLicenseOnly ? 'lock_open' : 'vpn_key') }}</span>
+        <span class="hidden sm:inline">{{ isProUnlocked ? 'Licença Ativa' : (hasLicenseOnly ? 'Desbloquear Cofre' : 'Ativar Licença') }}</span>
       </button>
       <button @click="openTxModal()" class="bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-semibold flex items-center gap-1 shadow">
         <span class="material-icons text-sm">add</span> Registar
@@ -343,7 +343,7 @@
         <div class="grid grid-cols-3 gap-2">
           <div class="col-span-2">
             <label class="text-xs text-slate-400">Nota opcional</label>
-            <input type="text" v-model="txForm.description" placeholder="Ex: Continente..."
+            <input type="text" v-model="txForm.description" placeholder="Ex: Supermercado..."
               class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm text-white mt-1">
           </div>
           <div>
@@ -413,19 +413,24 @@
 
         <div>
           <label class="text-[11px] text-slate-400">O teu nome (para identificar quem registou a despesa)</label>
-          <input type="text" v-model="cloudConfig.memberName" placeholder="Ex: Jorge" class="w-full bg-slate-900 border border-slate-700 rounded p-2 text-xs text-white mt-0.5">
+          <input type="text" v-model="cloudConfig.memberName" placeholder="Ex: Ana ou Pedro" class="w-full bg-slate-900 border border-slate-700 rounded p-2 text-xs text-white mt-0.5">
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <div>
             <label class="text-[11px] text-blue-400 font-semibold">Chave de Licença</label>
-            <input type="text" v-model="cloudConfig.licenseKey" placeholder="Ex: XXX-XXXX-XXXX-XXXX" class="w-full bg-slate-900 border border-blue-700/70 rounded p-2 text-xs text-white mt-0.5 uppercase">
+            <input type="text" v-model="cloudConfig.licenseKey" @input="licenseVerified = false" placeholder="Ex: XXX-XXXX-XXXX-XXXX" class="w-full bg-slate-900 border border-blue-700/70 rounded p-2 text-xs text-white mt-0.5 uppercase">
           </div>
           <div>
             <label class="text-[11px] text-emerald-400 font-semibold">Palavra-Passe de Encriptação</label>
             <input type="password" v-model="cloudConfig.secretPassphrase" placeholder="Senha secreta familiar" class="w-full bg-slate-900 border border-emerald-700/70 rounded p-2 text-xs text-white mt-0.5">
           </div>
         </div>
+
+        <label class="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer select-none">
+          <input type="checkbox" v-model="cloudConfig.rememberPassphrase" @change="saveState(false)" class="rounded bg-slate-900 border-slate-600 text-emerald-500">
+          <span>Memorizar palavra-passe neste dispositivo (desmarca em computadores partilhados)</span>
+        </label>
 
         <div v-if="syncError" class="text-xs text-rose-400 bg-rose-950/50 border border-rose-800 p-2 rounded">
           {{ syncError }}
@@ -445,28 +450,28 @@
       <div class="bg-slate-800/40 border border-slate-700/70 p-3.5 rounded-xl flex flex-col gap-2">
         <div class="flex items-center justify-between">
           <div class="font-bold text-xs uppercase text-slate-400">2. Exportação e Importação de Dados</div>
-          <span v-if="!isCloudConfigured" class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-amber-950/80 border border-amber-700/60 text-amber-400 flex items-center gap-1">
+          <span v-if="!isProUnlocked" class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-amber-950/80 border border-amber-700/60 text-amber-400 flex items-center gap-1">
             <span class="material-icons text-[12px]">lock</span> Exclusivo Pro
           </span>
         </div>
 
-        <p v-if="!isCloudConfigured" class="text-[11px] text-amber-300/90 leading-relaxed">
-          Ativa uma Chave de Licença acima para desbloquear o Backup JSON, a exportação para Excel (CSV) e a importação de dados entre dispositivos.
+        <p v-if="!isProUnlocked" class="text-[11px] text-amber-300/90 leading-relaxed">
+          Ativa e valida uma Chave de Licença acima para desbloquear o Backup JSON, a exportação para Excel (CSV) e a importação de dados entre dispositivos.
         </p>
         <p v-else class="text-[11px] text-slate-400">
           O backup JSON exporta apenas movimentos e categorias (sem licenças ou passwords).
         </p>
 
-        <div class="flex flex-wrap gap-2" :class="!isCloudConfigured ? 'opacity-45 pointer-events-none select-none' : ''">
-          <button @click="exportJSON" :disabled="!isCloudConfigured" class="bg-slate-700 hover:bg-slate-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1">
+        <div class="flex flex-wrap gap-2" :class="!isProUnlocked ? 'opacity-45 pointer-events-none select-none' : ''">
+          <button @click="exportJSON" :disabled="!isProUnlocked" class="bg-slate-700 hover:bg-slate-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1">
             <span class="material-icons text-sm">download</span> Backup JSON
           </button>
-          <button @click="exportCSV" :disabled="!isCloudConfigured" class="bg-emerald-800/70 hover:bg-emerald-700 text-emerald-100 border border-emerald-700/60 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1">
+          <button @click="exportCSV" :disabled="!isProUnlocked" class="bg-emerald-800/70 hover:bg-emerald-700 text-emerald-100 border border-emerald-700/60 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1">
             <span class="material-icons text-sm">table_view</span> Exportar Excel (CSV)
           </button>
           <label class="bg-slate-700 hover:bg-slate-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer">
             <span class="material-icons text-sm">upload</span> Importar JSON
-            <input type="file" accept=".json" :disabled="!isCloudConfigured" @change="importJSON" class="hidden">
+            <input type="file" accept=".json" :disabled="!isProUnlocked" @change="importJSON" class="hidden">
           </label>
         </div>
       </div>
@@ -555,32 +560,52 @@ const GROUPS = {
 };
 
 const INITIAL_CATEGORIES = [
-  ["Salário mensal", "INCOME", "payments"], ["Subsídio alimentação", "INCOME", "restaurant_menu"],
-  ["Subsídio de férias / natal", "INCOME", "beach_access"], ["Cheque Creche", "INCOME", "child_care"],
-  ["Frota", "INCOME", "local_gas_station"], ["Acções", "INCOME", "stacked_line_chart"], ["IRS", "INCOME", "account_balance"],
-  ["PPR", "SAVINGS", "savings"], ["Ibrokers", "SAVINGS", "show_chart"], ["Fundo de Emergência", "SAVINGS", "health_and_safety"],
-  ["Poupança 2 - PPR Montepio", "SAVINGS", "account_balance_wallet"], ["Amortização", "SAVINGS", "account_balance"],
-  ["Empréstimo Casa", "ESSENTIAL", "home"], ["IMI", "ESSENTIAL", "location_city"], ["Água", "ESSENTIAL", "water_drop"],
-  ["Luz e Gás", "ESSENTIAL", "bolt"], ["TV e Internet", "ESSENTIAL", "wifi"], ["Combustível", "ESSENTIAL", "local_gas_station"],
-  ["Portagens", "ESSENTIAL", "toll"], ["Seguro Carro", "ESSENTIAL", "directions_car"], ["IUC", "ESSENTIAL", "description"],
-  ["Inspecção e Revisão", "ESSENTIAL", "build"], ["Alimentação - Supermercado", "ESSENTIAL", "shopping_cart"],
-  ["Escola", "ESSENTIAL", "school"], ["Condomínio", "ESSENTIAL", "apartment"], ["Saúde (Médico/Farmácia/Dentista)", "ESSENTIAL", "medical_services"],
-  ["Transportes", "ESSENTIAL", "train"], ["Extra condomínio (Pinturas)", "ESSENTIAL", "format_paint"],
-  ["Pagamento US", "NON_ESSENTIAL_REC", "credit_card"], ["Escola Música", "NON_ESSENTIAL_REC", "music_note"],
-  ["Google", "NON_ESSENTIAL_REC", "cloud"], ["Fnac anualidade", "NON_ESSENTIAL_REC", "card_membership"],
-  ["Ballet / Patinagem / Ginástica", "NON_ESSENTIAL_REC", "sports_gymnastics"], ["Krav", "NON_ESSENTIAL_REC", "sports_martial_arts"],
-  ["Engomadoria", "NON_ESSENTIAL_REC", "iron"], ["Oils", "NON_ESSENTIAL_REC", "spa"], ["Inglês", "NON_ESSENTIAL_REC", "translate"],
-  ["Restaurantes / Café / Outros", "NON_RECURRING", "restaurant"], ["Roupa / Sapatos", "NON_RECURRING", "checkroom"],
-  ["Cabeleireiro / Manicure", "NON_RECURRING", "content_cut"], ["Chinês / Outros", "NON_RECURRING", "storefront"],
-  ["Livros / Gadgets / Cursos / Brinquedos", "NON_RECURRING", "toys"], ["Férias", "NON_RECURRING", "flight_takeoff"],
-  ["Cafés", "NON_RECURRING", "local_cafe"], ["Sessão de Natal / Prendas", "NON_RECURRING", "card_giftcard"],
-  ["Fotos escola / Visita de estudo", "NON_RECURRING", "photo_camera"], ["Aniversários Família", "NON_RECURRING", "cake"],
-  ["Aniversários", "NON_RECURRING", "celebration"], ["IKEA / LEROY", "NON_RECURRING", "chair"], ["Carro / Arranjos / Bateria", "NON_RECURRING", "car_repair"]
+  ["Salário Mensal", "INCOME", "payments"],
+  ["Subsídio de Alimentação", "INCOME", "restaurant_menu"],
+  ["Subsídio de Férias / Natal", "INCOME", "beach_access"],
+  ["Reembolso IRS / Outros", "INCOME", "account_balance"],
+  ["Dividendos / Rendimentos Extra", "INCOME", "stacked_line_chart"],
+
+  ["Fundo de Emergência", "SAVINGS", "health_and_safety"],
+  ["PPR / Reforma", "SAVINGS", "savings"],
+  ["ETFs / Ações / Investimentos", "SAVINGS", "show_chart"],
+  ["Amortização de Crédito", "SAVINGS", "account_balance_wallet"],
+
+  ["Habitação (Renda / Empréstimo)", "ESSENTIAL", "home"],
+  ["Condomínio", "ESSENTIAL", "apartment"],
+  ["IMI / Seguros Casa", "ESSENTIAL", "location_city"],
+  ["Água", "ESSENTIAL", "water_drop"],
+  ["Eletricidade e Gás", "ESSENTIAL", "bolt"],
+  ["TV, Net e Telemóvel", "ESSENTIAL", "wifi"],
+  ["Supermercado / Alimentação", "ESSENTIAL", "shopping_cart"],
+  ["Combustível", "ESSENTIAL", "local_gas_station"],
+  ["Portagens / Estacionamento", "ESSENTIAL", "toll"],
+  ["Transportes Públicos", "ESSENTIAL", "train"],
+  ["Seguro e IUC Automóvel", "ESSENTIAL", "directions_car"],
+  ["Saúde (Médicos / Farmácia)", "ESSENTIAL", "medical_services"],
+  ["Educação / Creche / Escola", "ESSENTIAL", "school"],
+
+  ["Subscrições Digitais / Streaming", "NON_ESSENTIAL_REC", "cloud"],
+  ["Ginásio / Desporto", "NON_ESSENTIAL_REC", "sports_gymnastics"],
+  ["Atividades Extracurriculares", "NON_ESSENTIAL_REC", "music_note"],
+  ["Serviços Domésticos", "NON_ESSENTIAL_REC", "iron"],
+  ["Animais de Estimação", "NON_ESSENTIAL_REC", "pets"],
+
+  ["Restaurantes e Cafés", "NON_RECURRING", "restaurant"],
+  ["Vestuário e Calçado", "NON_RECURRING", "checkroom"],
+  ["Cuidados Pessoais / Cabeleireiro", "NON_RECURRING", "content_cut"],
+  ["Casa e Decoração", "NON_RECURRING", "chair"],
+  ["Manutenção e Arranjos Auto", "NON_RECURRING", "car_repair"],
+  ["Férias e Viagens", "NON_RECURRING", "flight_takeoff"],
+  ["Lazer, Livros e Tecnologia", "NON_RECURRING", "toys"],
+  ["Prendas e Aniversários", "NON_RECURRING", "card_giftcard"],
+  ["Outras Despesas", "NON_RECURRING", "shopping_bag"]
 ].map((c, idx) => ({ id: idx + 1, name: c[0], group: c[1], icon: c[2] }));
 
 createApp({
   data() {
     const today = new Date().toISOString().slice(0, 10);
+    const firstEssential = INITIAL_CATEGORIES.find(c => c.group === "ESSENTIAL");
     return {
       groups: GROUPS,
       fiscalMonths: [
@@ -607,17 +632,22 @@ createApp({
       isSyncing: false,
       syncStatus: "Local",
       syncError: "",
-      txForm: { id: null, group: "ESSENTIAL", categoryId: 13, amount: null, date: today, description: "", member: "" },
+      txForm: { id: null, group: "ESSENTIAL", categoryId: firstEssential ? firstEssential.id : 1, amount: null, date: today, description: "", member: "" },
       newCat: { name: "", group: "ESSENTIAL" },
-      cloudConfig: { licenseKey: "", secretPassphrase: "", memberName: "" },
+      cloudConfig: { licenseKey: "", secretPassphrase: "", memberName: "", rememberPassphrase: true },
+      licenseVerified: false,
       lastVaultUpdatedAt: null,
       deletedTxIds: [],
+      deletedCatIds: [],
       hasPendingSync: false
     };
   },
   computed: {
     isCloudConfigured() {
       return Boolean(this.cloudConfig.licenseKey && this.cloudConfig.secretPassphrase);
+    },
+    isProUnlocked() {
+      return this.isCloudConfigured && this.licenseVerified;
     },
     hasLicenseOnly() {
       return Boolean(this.cloudConfig.licenseKey && !this.cloudConfig.secretPassphrase);
@@ -706,12 +736,18 @@ createApp({
       this.cycleDay = parsed.cycleDay || 26;
       this.lastVaultUpdatedAt = parsed.lastVaultUpdatedAt || null;
       this.deletedTxIds = parsed.deletedTxIds || [];
+      this.deletedCatIds = parsed.deletedCatIds || [];
       this.hasPendingSync = Boolean(parsed.hasPendingSync);
+      this.licenseVerified = Boolean(parsed.licenseVerified);
       if (parsed.cloudConfig) {
+        const remember = parsed.cloudConfig.rememberPassphrase !== undefined
+          ? Boolean(parsed.cloudConfig.rememberPassphrase)
+          : true;
         this.cloudConfig = {
           licenseKey: parsed.cloudConfig.licenseKey || "",
-          secretPassphrase: parsed.cloudConfig.secretPassphrase || sessionStorage.getItem("finvault_session_key") || "",
-          memberName: parsed.cloudConfig.memberName || ""
+          secretPassphrase: (remember ? parsed.cloudConfig.secretPassphrase : "") || sessionStorage.getItem("finvault_session_key") || "",
+          memberName: parsed.cloudConfig.memberName || "",
+          rememberPassphrase: remember
         };
       }
       if (this.hasLicenseOnly) {
@@ -762,11 +798,14 @@ createApp({
         cycleDay: this.cycleDay,
         lastVaultUpdatedAt: this.lastVaultUpdatedAt,
         deletedTxIds: this.deletedTxIds,
+        deletedCatIds: this.deletedCatIds,
         hasPendingSync: this.hasPendingSync,
+        licenseVerified: this.licenseVerified,
         cloudConfig: {
           licenseKey: this.cloudConfig.licenseKey,
-          secretPassphrase: this.cloudConfig.secretPassphrase,
-          memberName: this.cloudConfig.memberName
+          secretPassphrase: this.cloudConfig.rememberPassphrase ? this.cloudConfig.secretPassphrase : "",
+          memberName: this.cloudConfig.memberName,
+          rememberPassphrase: this.cloudConfig.rememberPassphrase
         }
       }));
       if (pushRemote && this.isCloudConfigured) {
@@ -852,13 +891,13 @@ createApp({
       this.showTxModal = true;
     },
     async saveTx() {
-      if (!this.txForm.amount || !this.txForm.categoryId || !this.txForm.date) return;
+      if (!(Number(this.txForm.amount) > 0) || !this.txForm.categoryId || !this.txForm.date) return;
       const nowTs = Date.now();
       if (this.txForm.id) {
         const idx = this.transactions.findIndex(t => t.id === this.txForm.id);
-        if (idx !== -1) this.transactions[idx] = { ...this.txForm, updatedAt: nowTs };
+        if (idx !== -1) this.transactions[idx] = { ...this.txForm, amount: Number(this.txForm.amount), updatedAt: nowTs };
       } else {
-        this.transactions.push({ ...this.txForm, id: nowTs, updatedAt: nowTs });
+        this.transactions.push({ ...this.txForm, amount: Number(this.txForm.amount), id: nowTs, updatedAt: nowTs });
       }
       const [ay, am] = this.getAccYearMonth(this.txForm.date, this.cycleDay);
       this.selectedMonth = am;
@@ -875,10 +914,21 @@ createApp({
       if (!name) return;
       const newId = this.categories.length ? Math.max(...this.categories.map(c => c.id)) + 1 : 1;
       this.categories.push({ id: newId, name, group: this.newCat.group, icon: "category" });
+      this.deletedCatIds = this.deletedCatIds.filter(x => x !== newId);
       this.newCat.name = "";
       this.saveState(true);
     },
     deleteCategory(id) {
+      if (!this.deletedCatIds.includes(id)) {
+        this.deletedCatIds.push(id);
+        if (this.deletedCatIds.length > 200) this.deletedCatIds = this.deletedCatIds.slice(-200);
+      }
+      const removedTxIds = this.transactions.filter(t => t.categoryId === id).map(t => t.id);
+      removedTxIds.forEach(txId => {
+        if (!this.deletedTxIds.includes(txId)) this.deletedTxIds.push(txId);
+      });
+      if (this.deletedTxIds.length > 200) this.deletedTxIds = this.deletedTxIds.slice(-200);
+
       this.categories = this.categories.filter(c => c.id !== id);
       this.transactions = this.transactions.filter(t => t.categoryId !== id);
       this.saveState(true);
@@ -900,8 +950,8 @@ createApp({
       return this.fiscalMonths.reduce((acc, m) => acc + this.getAnnualNetMonth(m.num), 0);
     },
     exportJSON() {
-      if (!this.isCloudConfigured) {
-        this.syncError = "Funcionalidade exclusiva da Licença Pro.";
+      if (!this.isProUnlocked) {
+        this.syncError = "Funcionalidade exclusiva da Licença Pro validada.";
         return;
       }
       const cleanExport = {
@@ -917,8 +967,8 @@ createApp({
       a.click();
     },
     exportCSV() {
-      if (!this.isCloudConfigured) {
-        this.syncError = "Funcionalidade exclusiva da Licença Pro.";
+      if (!this.isProUnlocked) {
+        this.syncError = "Funcionalidade exclusiva da Licença Pro validada.";
         return;
       }
       const headers = ["Data", "Grupo", "Categoria", "Valor", "Membro", "Nota"];
@@ -942,8 +992,8 @@ createApp({
       a.click();
     },
     importJSON(e) {
-      if (!this.isCloudConfigured) {
-        this.syncError = "Funcionalidade exclusiva da Licença Pro.";
+      if (!this.isProUnlocked) {
+        this.syncError = "Funcionalidade exclusiva da Licença Pro validada.";
         e.target.value = "";
         return;
       }
@@ -965,6 +1015,13 @@ createApp({
           );
 
           if (mergeMode) {
+            if (Array.isArray(parsed.categories)) {
+              const existingCatIds = new Set(this.categories.map(c => c.id));
+              const newCats = parsed.categories.filter(c => !existingCatIds.has(c.id));
+              this.categories = [...this.categories, ...newCats];
+              const restoredCatIds = new Set(newCats.map(c => c.id));
+              this.deletedCatIds = this.deletedCatIds.filter(id => !restoredCatIds.has(id));
+            }
             const existingIds = new Set(this.transactions.map(t => t.id));
             const newTxs = parsed.transactions.filter(t => !existingIds.has(t.id));
             this.transactions = [...this.transactions, ...newTxs];
@@ -972,6 +1029,8 @@ createApp({
           } else {
             this.categories = parsed.categories || INITIAL_CATEGORIES;
             this.transactions = parsed.transactions || [];
+            this.deletedTxIds = [];
+            this.deletedCatIds = [];
             if (parsed.cycleDay) this.cycleDay = parsed.cycleDay;
             alert("Backup restaurado com sucesso!");
           }
@@ -990,6 +1049,9 @@ createApp({
       const deletedSet = new Set([...this.deletedTxIds, ...(remoteData.deletedTxIds || [])]);
       this.deletedTxIds = Array.from(deletedSet).slice(-200);
 
+      const deletedCatSet = new Set([...this.deletedCatIds, ...(remoteData.deletedCatIds || [])]);
+      this.deletedCatIds = Array.from(deletedCatSet).slice(-200);
+
       const mergedTxMap = new Map();
       (remoteData.transactions || []).forEach(t => {
         if (!deletedSet.has(t.id)) mergedTxMap.set(t.id, t);
@@ -1004,8 +1066,12 @@ createApp({
       this.transactions = Array.from(mergedTxMap.values());
 
       const mergedCatMap = new Map();
-      (remoteData.categories || INITIAL_CATEGORIES).forEach(c => mergedCatMap.set(c.id, c));
-      this.categories.forEach(c => mergedCatMap.set(c.id, c));
+      (remoteData.categories || INITIAL_CATEGORIES).forEach(c => {
+        if (!deletedCatSet.has(c.id)) mergedCatMap.set(c.id, c);
+      });
+      this.categories.forEach(c => {
+        if (!deletedCatSet.has(c.id)) mergedCatMap.set(c.id, c);
+      });
       this.categories = Array.from(mergedCatMap.values());
 
       if (remoteData.cycleDay && !this.hasPendingSync) {
@@ -1025,7 +1091,8 @@ createApp({
           categories: this.categories,
           transactions: this.transactions,
           cycleDay: this.cycleDay,
-          deletedTxIds: this.deletedTxIds
+          deletedTxIds: this.deletedTxIds,
+          deletedCatIds: this.deletedCatIds
         };
         const ciphertext = await encryptPayload(plainData, this.cloudConfig.secretPassphrase);
 
@@ -1049,8 +1116,12 @@ createApp({
 
         const data = await res.json();
         if (!res.ok) {
-          throw new Error(data.message || `HTTP ${res.status}`);
+          const authErr = new Error(data.message || `HTTP ${res.status}`);
+          authErr.isServerRejection = true;
+          throw authErr;
         }
+
+        this.licenseVerified = true;
 
         if (data.status === "conflict" && retryDepth < 3) {
           await this.pullFromCloud(false, true);
@@ -1065,8 +1136,12 @@ createApp({
         this.syncStatus = "Cofre Sincronizado (E2EE)";
         if (closeModal) this.showSyncModal = false;
       } catch (err) {
+        if (err && err.isServerRejection) {
+          this.licenseVerified = false;
+          this.saveState(false);
+        }
         this.hasPendingSync = true;
-        this.syncError = `Acesso recusado: ${err.message}`;
+        this.syncError = `Acesso recusado: ${err.message || "Falha ao sincronizar"}`;
         this.syncStatus = "Pendente (Sem rede / Erro)";
       } finally {
         this.isSyncing = false;
@@ -1099,16 +1174,19 @@ createApp({
 
         const data = await res.json();
         if (!res.ok) {
-          throw new Error(data.message || `HTTP ${res.status}`);
+          const authErr = new Error(data.message || `HTTP ${res.status}`);
+          authErr.isServerRejection = true;
+          throw authErr;
         }
+
+        this.licenseVerified = true;
+
         if (data && data.ciphertext) {
           const decrypted = await decryptPayload(data.ciphertext, this.cloudConfig.secretPassphrase);
-          const localCountBefore = this.transactions.length;
           this.mergeVaultState(decrypted);
           this.lastVaultUpdatedAt = data.updated_at || null;
           this.saveState(false);
 
-          // Se tínhamos registos locais que não estavam na cloud, reenvia silenciosamente a versão fundida
           if (!isConflictMerge && (this.hasPendingSync || this.transactions.length > (decrypted.transactions || []).length)) {
             await this.pushToCloud(closeModal);
             return;
@@ -1118,6 +1196,7 @@ createApp({
           if (closeModal) this.showSyncModal = false;
         } else {
           this.lastVaultUpdatedAt = null;
+          this.saveState(false);
           if (this.transactions.length > 0 && !isConflictMerge) {
             await this.pushToCloud(closeModal);
             return;
@@ -1126,8 +1205,17 @@ createApp({
           if (closeModal) this.showSyncModal = false;
         }
       } catch (err) {
-        this.syncError = `Erro: ${err.message}`;
-        this.syncStatus = "Erro de Licença / Password";
+        if (err && err.isServerRejection) {
+          this.licenseVerified = false;
+          this.saveState(false);
+        }
+        if (err && err.name === "OperationError") {
+          this.syncError = "Palavra-passe de encriptação incorreta.";
+          this.syncStatus = "Password Incorreta";
+        } else {
+          this.syncError = `Erro: ${err.message || "Falha ao sincronizar"}`;
+          this.syncStatus = "Erro de Licença / Password";
+        }
       } finally {
         this.isSyncing = false;
       }
