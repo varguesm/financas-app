@@ -422,7 +422,7 @@
             <input type="text" v-model="cloudConfig.licenseKey" @input="licenseVerified = false" placeholder="Ex: FV-XXXX-XXXX" class="w-full bg-slate-900 border border-blue-700/70 rounded p-2 text-xs text-white mt-0.5 uppercase">
           </div>
           <div>
-            <label class="text-[11px] text-emerald-400 font-semibold">Palavra-Passe de Encriptação</label>
+            <label class="text-[11px] text-emerald-400 font-semibold">Palavra-Passe (mín. 8 car.)</label>
             <div class="relative mt-0.5">
               <input :type="showPassphrase ? 'text' : 'password'" v-model="cloudConfig.secretPassphrase" placeholder="Senha secreta familiar" class="w-full bg-slate-900 border border-emerald-700/70 rounded p-2 pr-8 text-xs text-white">
               <button type="button" @click="showPassphrase = !showPassphrase" class="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white" :title="showPassphrase ? 'Ocultar senha' : 'Mostrar senha'">
@@ -481,7 +481,10 @@
         </div>
       </div>
 
-      <div class="flex justify-end">
+      <div class="flex items-center justify-between pt-1">
+        <button @click="logoutAndClearDevice" class="text-xs text-rose-400 hover:text-rose-300 hover:bg-rose-950/50 border border-rose-900/60 px-3 py-1.5 rounded-lg font-semibold flex items-center gap-1">
+          <span class="material-icons text-sm">logout</span> Limpar Dados deste Dispositivo
+        </button>
         <button @click="showSyncModal = false" class="px-4 py-2 text-sm text-slate-300 bg-slate-800 rounded-lg">Fechar</button>
       </div>
     </div>
@@ -502,13 +505,13 @@ const SUPABASE_KEY = "sb_publishable_RUu98bySzUg82q6Gd55KBw_xuDqtJx8";
 // ============================================================================
 // MOTOR CRIPTOGRÁFICO WEB CRYPTO API (AES-256-GCM + PBKDF2 SHA-256)
 // ============================================================================
-async function deriveAESKey(passphrase, saltBytes) {
+async function deriveAESKey(passphrase, saltBytes, iterations = 150000) {
   const enc = new TextEncoder();
   const baseKey = await window.crypto.subtle.importKey(
     "raw", enc.encode(passphrase), { name: "PBKDF2" }, false, ["deriveKey"]
   );
   return window.crypto.subtle.deriveKey(
-    { name: "PBKDF2", salt: saltBytes, iterations: 150000, hash: "SHA-256" },
+    { name: "PBKDF2", salt: saltBytes, iterations, hash: "SHA-256" },
     baseKey,
     { name: "AES-GCM", length: 256 },
     false,
@@ -532,11 +535,13 @@ function base64ToBytes(b64) {
 async function encryptPayload(dataObj, passphrase) {
   const salt = window.crypto.getRandomValues(new Uint8Array(16));
   const iv = window.crypto.getRandomValues(new Uint8Array(12));
-  const key = await deriveAESKey(passphrase, salt);
+  const iterations = 600000;
+  const key = await deriveAESKey(passphrase, salt, iterations);
   const encoded = new TextEncoder().encode(JSON.stringify(dataObj));
   const cipherBuffer = await window.crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, encoded);
   return JSON.stringify({
-    v: 1,
+    v: 2,
+    iter: iterations,
     salt: bytesToBase64(salt),
     iv: bytesToBase64(iv),
     ct: bytesToBase64(new Uint8Array(cipherBuffer))
@@ -548,7 +553,8 @@ async function decryptPayload(cipherString, passphrase) {
   const salt = base64ToBytes(pkg.salt);
   const iv = base64ToBytes(pkg.iv);
   const ct = base64ToBytes(pkg.ct);
-  const key = await deriveAESKey(passphrase, salt);
+  const iterations = Number(pkg.iter) || 150000;
+  const key = await deriveAESKey(passphrase, salt, iterations);
   const plainBuffer = await window.crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ct);
   return JSON.parse(new TextDecoder().decode(plainBuffer));
 }
@@ -794,6 +800,16 @@ createApp({
     window.addEventListener("online", autoSyncHandler);
   },
   methods: {
+    logoutAndClearDevice() {
+      const confirmed = confirm(
+        "Tens a certeza que queres limpar todos os dados e credenciais deste dispositivo?\n\n" +
+        "Os dados já sincronizados na cloud permanecem seguros e podem ser recuperados novamente com a tua Chave de Licença e Palavra-Passe."
+      );
+      if (!confirmed) return;
+      localStorage.removeItem(STORAGE_KEY);
+      sessionStorage.removeItem("finvault_session_key");
+      window.location.reload();
+    },
     saveState(pushRemote = false, deletedTxId = null) {
       if (deletedTxId && !this.deletedTxIds.includes(deletedTxId)) {
         this.deletedTxIds.push(deletedTxId);
@@ -986,6 +1002,10 @@ createApp({
         this.syncError = "Funcionalidade exclusiva da Licença Pro validada.";
         return;
       }
+      const safeCsv = (str) => {
+        const s = String(str || "").replace(/"/g, '""');
+        return /^[=+\-@\t\r]/.test(s) ? `"'${s}"` : `"${s}"`;
+      };
       const headers = ["Data", "Grupo", "Categoria", "Valor", "Membro", "Nota"];
       const rows = this.transactions
         .slice()
@@ -994,9 +1014,7 @@ createApp({
           const grpLabel = GROUPS[this.getCatGroup(t.categoryId)]?.label || "";
           const catName = this.getCatName(t.categoryId);
           const valFormatted = String(t.amount).replace(".", ",");
-          const desc = (t.description || "").replace(/"/g, '""');
-          const member = (t.member || "").replace(/"/g, '""');
-          return [t.date, `"${grpLabel}"`, `"${catName}"`, valFormatted, `"${member}"`, `"${desc}"`].join(";");
+          return [t.date, safeCsv(grpLabel), safeCsv(catName), valFormatted, safeCsv(t.member), safeCsv(t.description)].join(";");
         });
 
       const csvContent = "\uFEFF" + [headers.join(";"), ...rows].join("\n");
@@ -1023,6 +1041,30 @@ createApp({
             return;
           }
 
+          const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+          const validTxs = parsed.transactions
+            .filter(t => t && typeof t === "object" && Number.isFinite(Number(t.amount)) && Number(t.amount) > 0 && typeof t.date === "string" && dateRe.test(t.date) && Number.isInteger(Number(t.categoryId)))
+            .map(t => ({
+              id: Number(t.id) || Date.now() + Math.floor(Math.random() * 10000),
+              categoryId: Number(t.categoryId),
+              amount: Number(t.amount),
+              date: t.date,
+              description: String(t.description || "").slice(0, 300),
+              member: String(t.member || "").slice(0, 60),
+              updatedAt: Number(t.updatedAt) || Date.now()
+            }));
+
+          if (parsed.transactions.length > 0 && validTxs.length === 0) {
+            alert("Nenhum movimento válido encontrado no ficheiro JSON.");
+            return;
+          }
+
+          const validCats = Array.isArray(parsed.categories)
+            ? parsed.categories
+                .filter(c => c && typeof c === "object" && Number.isInteger(Number(c.id)) && typeof c.name === "string" && c.name.trim() && GROUPS[c.group])
+                .map(c => ({ id: Number(c.id), name: c.name.trim().slice(0, 80), group: c.group, icon: String(c.icon || "category").slice(0, 40) }))
+            : null;
+
           const mergeMode = confirm(
             "Como pretendes importar os dados?\n\n" +
             "• OK = FUNDIR (mantém os movimentos atuais e acrescenta apenas os novos)\n" +
@@ -1030,23 +1072,25 @@ createApp({
           );
 
           if (mergeMode) {
-            if (Array.isArray(parsed.categories)) {
+            if (validCats && validCats.length) {
               const existingCatIds = new Set(this.categories.map(c => c.id));
-              const newCats = parsed.categories.filter(c => !existingCatIds.has(c.id));
+              const newCats = validCats.filter(c => !existingCatIds.has(c.id));
               this.categories = [...this.categories, ...newCats];
               const restoredCatIds = new Set(newCats.map(c => c.id));
               this.deletedCatIds = this.deletedCatIds.filter(id => !restoredCatIds.has(id));
             }
             const existingIds = new Set(this.transactions.map(t => t.id));
-            const newTxs = parsed.transactions.filter(t => !existingIds.has(t.id));
+            const newTxs = validTxs.filter(t => !existingIds.has(t.id));
             this.transactions = [...this.transactions, ...newTxs];
             alert(`Importação concluída: ${newTxs.length} novos movimentos adicionados.`);
           } else {
-            this.categories = parsed.categories || INITIAL_CATEGORIES;
-            this.transactions = parsed.transactions || [];
+            this.categories = (validCats && validCats.length) ? validCats : INITIAL_CATEGORIES;
+            this.transactions = validTxs;
             this.deletedTxIds = [];
             this.deletedCatIds = [];
-            if (parsed.cycleDay) this.cycleDay = parsed.cycleDay;
+            if ([1, 25, 26, 27, 28].includes(Number(parsed.cycleDay))) {
+              this.cycleDay = Number(parsed.cycleDay);
+            }
             alert("Backup restaurado com sucesso!");
           }
 
@@ -1097,6 +1141,10 @@ createApp({
       this.syncError = "";
       if (!this.isCloudConfigured) {
         this.syncError = "Insere a Chave de Licença e a Palavra-Passe de Encriptação.";
+        return;
+      }
+      if (this.cleanPassphrase.length < 8) {
+        this.syncError = "A Palavra-Passe de Encriptação deve ter pelo menos 8 caracteres.";
         return;
       }
       if (this.isSyncing && retryDepth === 0) {
