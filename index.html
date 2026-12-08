@@ -1124,15 +1124,18 @@ createApp({
       });
       this.transactions = Array.from(mergedTxMap.values());
 
-      const mergedCatMap = new Map();
-      (remoteData.categories || INITIAL_CATEGORIES).forEach(c => {
-        if (!deletedCatSet.has(c.id)) mergedCatMap.set(c.id, c);
-      });
-      this.categories.forEach(c => {
-        if (!deletedCatSet.has(c.id)) mergedCatMap.set(c.id, c);
-      });
-      this.categories = Array.from(mergedCatMap.values());
-
+      const remoteCats = (remoteData.categories || INITIAL_CATEGORIES).filter(c => !deletedCatSet.has(c.id));
+      if (!this.hasPendingSync) {
+        this.categories = remoteCats;
+      } else {
+        const mergedCatMap = new Map();
+        remoteCats.forEach(c => mergedCatMap.set(c.id, c));
+        this.categories.forEach(c => {
+          if (!deletedCatSet.has(c.id)) mergedCatMap.set(c.id, c);
+        });
+        this.categories = Array.from(mergedCatMap.values());
+      }
+      
       if (remoteData.cycleDay && !this.hasPendingSync) {
         this.cycleDay = remoteData.cycleDay;
       }
