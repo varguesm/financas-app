@@ -44,9 +44,9 @@
         <span class="material-icons text-sm">category</span> <span class="hidden sm:inline">Categorias</span>
       </button>
       <button @click="showSyncModal = true" class="px-2.5 py-1.5 text-xs sm:text-sm rounded-lg flex items-center gap-1"
-        :class="isCloudConfigured ? 'text-emerald-400 bg-emerald-950/40 border border-emerald-800/60' : 'text-amber-400 bg-amber-950/40 border border-amber-800/60'">
-        <span class="material-icons text-sm">{{ isCloudConfigured ? 'enhanced_encryption' : 'vpn_key' }}</span>
-        <span class="hidden md:inline">{{ isCloudConfigured ? 'Licença Ativa' : 'Ativar Licença' }}</span>
+        :class="isCloudConfigured ? 'text-emerald-400 bg-emerald-950/40 border border-emerald-800/60' : (hasLicenseOnly ? 'text-rose-400 bg-rose-950/50 border border-rose-700/70 animate-pulse' : 'text-amber-400 bg-amber-950/40 border border-amber-800/60')">
+        <span class="material-icons text-sm">{{ isCloudConfigured ? 'enhanced_encryption' : (hasLicenseOnly ? 'lock_open' : 'vpn_key') }}</span>
+        <span class="hidden sm:inline">{{ isCloudConfigured ? 'Licença Ativa' : (hasLicenseOnly ? 'Desbloquear Cofre' : 'Ativar Licença') }}</span>
       </button>
       <button @click="openTxModal()" class="bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-semibold flex items-center gap-1 shadow">
         <span class="material-icons text-sm">add</span> Registar
@@ -610,12 +610,17 @@ createApp({
       txForm: { id: null, group: "ESSENTIAL", categoryId: 13, amount: null, date: today, description: "", member: "" },
       newCat: { name: "", group: "ESSENTIAL" },
       cloudConfig: { licenseKey: "", secretPassphrase: "", memberName: "" },
-      lastVaultUpdatedAt: null
+      lastVaultUpdatedAt: null,
+      deletedTxIds: [],
+      hasPendingSync: false
     };
   },
   computed: {
     isCloudConfigured() {
       return Boolean(this.cloudConfig.licenseKey && this.cloudConfig.secretPassphrase);
+    },
+    hasLicenseOnly() {
+      return Boolean(this.cloudConfig.licenseKey && !this.cloudConfig.secretPassphrase);
     },
     periodBoundsText() {
       if (this.selectedMonth !== null) {
@@ -700,12 +705,17 @@ createApp({
       this.transactions = parsed.transactions || [];
       this.cycleDay = parsed.cycleDay || 26;
       this.lastVaultUpdatedAt = parsed.lastVaultUpdatedAt || null;
+      this.deletedTxIds = parsed.deletedTxIds || [];
+      this.hasPendingSync = Boolean(parsed.hasPendingSync);
       if (parsed.cloudConfig) {
         this.cloudConfig = {
           licenseKey: parsed.cloudConfig.licenseKey || "",
-          secretPassphrase: sessionStorage.getItem("finvault_session_key") || "",
+          secretPassphrase: parsed.cloudConfig.secretPassphrase || sessionStorage.getItem("finvault_session_key") || "",
           memberName: parsed.cloudConfig.memberName || ""
         };
+      }
+      if (this.hasLicenseOnly) {
+        this.syncStatus = "Cofre Bloqueado (Inserir Senha)";
       }
     } else {
       this.categories = INITIAL_CATEGORIES;
@@ -716,12 +726,33 @@ createApp({
     this.fiscalYear = am >= 10 ? ay : ay - 1;
     this.$nextTick(() => this.renderCharts());
 
+    const autoSyncHandler = () => {
+      if (!this.isCloudConfigured || this.isSyncing) return;
+      if (this.hasPendingSync) {
+        this.pushToCloud(false);
+      } else {
+        this.pullFromCloud(false);
+      }
+    };
+
     if (this.isCloudConfigured) {
-      this.pullFromCloud(false);
+      autoSyncHandler();
     }
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") autoSyncHandler();
+    });
+    window.addEventListener("online", autoSyncHandler);
   },
   methods: {
     saveState(pushRemote = false, deletedTxId = null) {
+      if (deletedTxId && !this.deletedTxIds.includes(deletedTxId)) {
+        this.deletedTxIds.push(deletedTxId);
+        if (this.deletedTxIds.length > 200) this.deletedTxIds = this.deletedTxIds.slice(-200);
+      }
+      if (pushRemote) {
+        this.hasPendingSync = true;
+      }
       if (this.cloudConfig.secretPassphrase) {
         sessionStorage.setItem("finvault_session_key", this.cloudConfig.secretPassphrase);
       }
@@ -730,14 +761,19 @@ createApp({
         transactions: this.transactions,
         cycleDay: this.cycleDay,
         lastVaultUpdatedAt: this.lastVaultUpdatedAt,
+        deletedTxIds: this.deletedTxIds,
+        hasPendingSync: this.hasPendingSync,
         cloudConfig: {
           licenseKey: this.cloudConfig.licenseKey,
+          secretPassphrase: this.cloudConfig.secretPassphrase,
           memberName: this.cloudConfig.memberName
         }
       }));
       if (pushRemote && this.isCloudConfigured) {
-        this.pushToCloud(false, deletedTxId);
-      } else {
+        this.pushToCloud(false);
+      } else if (this.hasLicenseOnly) {
+        this.syncStatus = "Cofre Bloqueado (Local)";
+      } else if (!this.isCloudConfigured) {
         this.syncStatus = "Guardado Localmente";
       }
     },
@@ -817,11 +853,12 @@ createApp({
     },
     async saveTx() {
       if (!this.txForm.amount || !this.txForm.categoryId || !this.txForm.date) return;
+      const nowTs = Date.now();
       if (this.txForm.id) {
         const idx = this.transactions.findIndex(t => t.id === this.txForm.id);
-        if (idx !== -1) this.transactions[idx] = { ...this.txForm };
+        if (idx !== -1) this.transactions[idx] = { ...this.txForm, updatedAt: nowTs };
       } else {
-        this.transactions.push({ ...this.txForm, id: Date.now() });
+        this.transactions.push({ ...this.txForm, id: nowTs, updatedAt: nowTs });
       }
       const [ay, am] = this.getAccYearMonth(this.txForm.date, this.cycleDay);
       this.selectedMonth = am;
@@ -949,23 +986,46 @@ createApp({
       };
       reader.readAsText(file);
     },
-    async pushToCloud(closeModal = false, deletedTxId = null) {
+    mergeVaultState(remoteData) {
+      const deletedSet = new Set([...this.deletedTxIds, ...(remoteData.deletedTxIds || [])]);
+      this.deletedTxIds = Array.from(deletedSet).slice(-200);
+
+      const mergedTxMap = new Map();
+      (remoteData.transactions || []).forEach(t => {
+        if (!deletedSet.has(t.id)) mergedTxMap.set(t.id, t);
+      });
+      this.transactions.forEach(t => {
+        if (deletedSet.has(t.id)) return;
+        const existing = mergedTxMap.get(t.id);
+        if (!existing || (t.updatedAt || t.id) >= (existing.updatedAt || existing.id)) {
+          mergedTxMap.set(t.id, t);
+        }
+      });
+      this.transactions = Array.from(mergedTxMap.values());
+
+      const mergedCatMap = new Map();
+      (remoteData.categories || INITIAL_CATEGORIES).forEach(c => mergedCatMap.set(c.id, c));
+      this.categories.forEach(c => mergedCatMap.set(c.id, c));
+      this.categories = Array.from(mergedCatMap.values());
+
+      if (remoteData.cycleDay && !this.hasPendingSync) {
+        this.cycleDay = remoteData.cycleDay;
+      }
+    },
+    async pushToCloud(closeModal = false, retryDepth = 0) {
       this.syncError = "";
       if (!this.isCloudConfigured) {
         this.syncError = "Insere a Chave de Licença e a Palavra-Passe de Encriptação.";
         return;
       }
-      if (SUPABASE_KEY.startsWith("COLA_AQUI")) {
-        this.syncError = "Falta colar a chave sb_publishable_ na constante SUPABASE_KEY do ficheiro index.html.";
-        return;
-      }
       this.isSyncing = true;
-      this.syncStatus = "A encriptar e enviar...";
+      this.syncStatus = "A sincronizar...";
       try {
         const plainData = {
           categories: this.categories,
           transactions: this.transactions,
-          cycleDay: this.cycleDay
+          cycleDay: this.cycleDay,
+          deletedTxIds: this.deletedTxIds
         };
         const ciphertext = await encryptPayload(plainData, this.cloudConfig.secretPassphrase);
 
@@ -992,46 +1052,34 @@ createApp({
           throw new Error(data.message || `HTTP ${res.status}`);
         }
 
-        if (data.status === "conflict") {
-          const localTxs = [...this.transactions];
-          const localCats = [...this.categories];
-          await this.pullFromCloud(false);
-          const mergedTxMap = new Map(this.transactions.map(t => [t.id, t]));
-          localTxs.forEach(t => mergedTxMap.set(t.id, t));
-          if (deletedTxId) mergedTxMap.delete(deletedTxId);
-          this.transactions = Array.from(mergedTxMap.values());
-
-          const mergedCatMap = new Map(this.categories.map(c => [c.id, c]));
-          localCats.forEach(c => mergedCatMap.set(c.id, c));
-          this.categories = Array.from(mergedCatMap.values());
-          return await this.pushToCloud(closeModal, deletedTxId);
+        if (data.status === "conflict" && retryDepth < 3) {
+          await this.pullFromCloud(false, true);
+          return await this.pushToCloud(closeModal, retryDepth + 1);
         }
 
         if (data.updated_at) {
           this.lastVaultUpdatedAt = data.updated_at;
         }
+        this.hasPendingSync = false;
         this.saveState(false);
         this.syncStatus = "Cofre Sincronizado (E2EE)";
         if (closeModal) this.showSyncModal = false;
       } catch (err) {
+        this.hasPendingSync = true;
         this.syncError = `Acesso recusado: ${err.message}`;
-        this.syncStatus = "Erro de Licença / Sync";
+        this.syncStatus = "Pendente (Sem rede / Erro)";
       } finally {
         this.isSyncing = false;
       }
     },
-    async pullFromCloud(closeModal = false) {
+    async pullFromCloud(closeModal = false, isConflictMerge = false) {
       this.syncError = "";
       if (!this.isCloudConfigured) {
         this.syncError = "Insere a Chave de Licença e a Palavra-Passe de Encriptação.";
         return;
       }
-      if (SUPABASE_KEY.startsWith("COLA_AQUI")) {
-        this.syncError = "Falta colar a chave sb_publishable_ na constante SUPABASE_KEY do ficheiro index.html.";
-        return;
-      }
       this.isSyncing = true;
-      this.syncStatus = "A desencriptar da Cloud...";
+      this.syncStatus = "A atualizar...";
       try {
         const headers = {
           "apikey": SUPABASE_KEY,
@@ -1055,16 +1103,26 @@ createApp({
         }
         if (data && data.ciphertext) {
           const decrypted = await decryptPayload(data.ciphertext, this.cloudConfig.secretPassphrase);
-          this.categories = decrypted.categories || INITIAL_CATEGORIES;
-          this.transactions = decrypted.transactions || [];
-          this.cycleDay = decrypted.cycleDay || 26;
+          const localCountBefore = this.transactions.length;
+          this.mergeVaultState(decrypted);
           this.lastVaultUpdatedAt = data.updated_at || null;
           this.saveState(false);
+
+          // Se tínhamos registos locais que não estavam na cloud, reenvia silenciosamente a versão fundida
+          if (!isConflictMerge && (this.hasPendingSync || this.transactions.length > (decrypted.transactions || []).length)) {
+            await this.pushToCloud(closeModal);
+            return;
+          }
+
           this.syncStatus = "Cofre Atualizado (E2EE)";
           if (closeModal) this.showSyncModal = false;
         } else {
           this.lastVaultUpdatedAt = null;
-          this.syncStatus = "Licença válida (Cofre ainda vazio)";
+          if (this.transactions.length > 0 && !isConflictMerge) {
+            await this.pushToCloud(closeModal);
+            return;
+          }
+          this.syncStatus = "Cofre Sincronizado (E2EE)";
           if (closeModal) this.showSyncModal = false;
         }
       } catch (err) {
