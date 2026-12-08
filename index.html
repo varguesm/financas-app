@@ -419,11 +419,16 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <div>
             <label class="text-[11px] text-blue-400 font-semibold">Chave de Licença</label>
-            <input type="text" v-model="cloudConfig.licenseKey" @input="licenseVerified = false" placeholder="Ex: XXX-XXXX-XXXX-XXXX" class="w-full bg-slate-900 border border-blue-700/70 rounded p-2 text-xs text-white mt-0.5 uppercase">
+            <input type="text" v-model="cloudConfig.licenseKey" @input="licenseVerified = false" placeholder="Ex: FV-XXXX-XXXX" class="w-full bg-slate-900 border border-blue-700/70 rounded p-2 text-xs text-white mt-0.5 uppercase">
           </div>
           <div>
             <label class="text-[11px] text-emerald-400 font-semibold">Palavra-Passe de Encriptação</label>
-            <input type="password" v-model="cloudConfig.secretPassphrase" placeholder="Senha secreta familiar" class="w-full bg-slate-900 border border-emerald-700/70 rounded p-2 text-xs text-white mt-0.5">
+            <div class="relative mt-0.5">
+              <input :type="showPassphrase ? 'text' : 'password'" v-model="cloudConfig.secretPassphrase" placeholder="Senha secreta familiar" class="w-full bg-slate-900 border border-emerald-700/70 rounded p-2 pr-8 text-xs text-white">
+              <button type="button" @click="showPassphrase = !showPassphrase" class="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white" :title="showPassphrase ? 'Ocultar senha' : 'Mostrar senha'">
+                <span class="material-icons text-base">{{ showPassphrase ? 'visibility_off' : 'visibility' }}</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -629,7 +634,9 @@ createApp({
       showTxModal: false,
       showCatModal: false,
       showSyncModal: false,
+      showPassphrase: false,
       isSyncing: false,
+      syncQueued: false,
       syncStatus: "Local",
       syncError: "",
       txForm: { id: null, group: "ESSENTIAL", categoryId: firstEssential ? firstEssential.id : 1, amount: null, date: today, description: "", member: "" },
@@ -643,14 +650,20 @@ createApp({
     };
   },
   computed: {
+    cleanLicenseKey() {
+      return (this.cloudConfig.licenseKey || "").trim().toUpperCase();
+    },
+    cleanPassphrase() {
+      return (this.cloudConfig.secretPassphrase || "").trim();
+    },
     isCloudConfigured() {
-      return Boolean(this.cloudConfig.licenseKey && this.cloudConfig.secretPassphrase);
+      return Boolean(this.cleanLicenseKey && this.cleanPassphrase);
     },
     isProUnlocked() {
       return this.isCloudConfigured && this.licenseVerified;
     },
     hasLicenseOnly() {
-      return Boolean(this.cloudConfig.licenseKey && !this.cloudConfig.secretPassphrase);
+      return Boolean(this.cleanLicenseKey && !this.cleanPassphrase);
     },
     periodBoundsText() {
       if (this.selectedMonth !== null) {
@@ -744,8 +757,8 @@ createApp({
           ? Boolean(parsed.cloudConfig.rememberPassphrase)
           : true;
         this.cloudConfig = {
-          licenseKey: parsed.cloudConfig.licenseKey || "",
-          secretPassphrase: (remember ? parsed.cloudConfig.secretPassphrase : "") || sessionStorage.getItem("finvault_session_key") || "",
+          licenseKey: (parsed.cloudConfig.licenseKey || "").trim().toUpperCase(),
+          secretPassphrase: ((remember ? parsed.cloudConfig.secretPassphrase : "") || sessionStorage.getItem("finvault_session_key") || "").trim(),
           memberName: parsed.cloudConfig.memberName || "",
           rememberPassphrase: remember
         };
@@ -789,8 +802,10 @@ createApp({
       if (pushRemote) {
         this.hasPendingSync = true;
       }
-      if (this.cloudConfig.secretPassphrase) {
-        sessionStorage.setItem("finvault_session_key", this.cloudConfig.secretPassphrase);
+      const cleanPass = this.cleanPassphrase;
+      const cleanKey = this.cleanLicenseKey;
+      if (cleanPass) {
+        sessionStorage.setItem("finvault_session_key", cleanPass);
       }
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
         categories: this.categories,
@@ -802,8 +817,8 @@ createApp({
         hasPendingSync: this.hasPendingSync,
         licenseVerified: this.licenseVerified,
         cloudConfig: {
-          licenseKey: this.cloudConfig.licenseKey,
-          secretPassphrase: this.cloudConfig.rememberPassphrase ? this.cloudConfig.secretPassphrase : "",
+          licenseKey: cleanKey,
+          secretPassphrase: this.cloudConfig.rememberPassphrase ? cleanPass : "",
           memberName: this.cloudConfig.memberName,
           rememberPassphrase: this.cloudConfig.rememberPassphrase
         }
@@ -1084,6 +1099,10 @@ createApp({
         this.syncError = "Insere a Chave de Licença e a Palavra-Passe de Encriptação.";
         return;
       }
+      if (this.isSyncing && retryDepth === 0) {
+        this.syncQueued = true;
+        return;
+      }
       this.isSyncing = true;
       this.syncStatus = "A sincronizar...";
       try {
@@ -1094,7 +1113,7 @@ createApp({
           deletedTxIds: this.deletedTxIds,
           deletedCatIds: this.deletedCatIds
         };
-        const ciphertext = await encryptPayload(plainData, this.cloudConfig.secretPassphrase);
+        const ciphertext = await encryptPayload(plainData, this.cleanPassphrase);
 
         const headers = {
           "apikey": SUPABASE_KEY,
@@ -1108,7 +1127,7 @@ createApp({
           method: "POST",
           headers,
           body: JSON.stringify({
-            p_license_key: this.cloudConfig.licenseKey.trim(),
+            p_license_key: this.cleanLicenseKey,
             p_ciphertext: ciphertext,
             p_expected_updated_at: this.lastVaultUpdatedAt
           })
@@ -1123,9 +1142,13 @@ createApp({
 
         this.licenseVerified = true;
 
-        if (data.status === "conflict" && retryDepth < 3) {
-          await this.pullFromCloud(false, true);
-          return await this.pushToCloud(closeModal, retryDepth + 1);
+        if (data.status === "conflict") {
+          if (retryDepth < 3) {
+            const pulledOk = await this.pullFromCloud(false, true);
+            if (!pulledOk) return;
+            return await this.pushToCloud(closeModal, retryDepth + 1);
+          }
+          throw new Error("Conflito de sincronização persistente. Tenta novamente.");
         }
 
         if (data.updated_at) {
@@ -1144,16 +1167,27 @@ createApp({
         this.syncError = `Acesso recusado: ${err.message || "Falha ao sincronizar"}`;
         this.syncStatus = "Pendente (Sem rede / Erro)";
       } finally {
-        this.isSyncing = false;
+        if (retryDepth === 0) {
+          this.isSyncing = false;
+          if (this.syncQueued) {
+            this.syncQueued = false;
+            this.pushToCloud(false);
+          }
+        }
       }
     },
     async pullFromCloud(closeModal = false, isConflictMerge = false) {
       this.syncError = "";
       if (!this.isCloudConfigured) {
         this.syncError = "Insere a Chave de Licença e a Palavra-Passe de Encriptação.";
-        return;
+        return false;
       }
-      this.isSyncing = true;
+      if (this.isSyncing && !isConflictMerge) {
+        return false;
+      }
+      if (!isConflictMerge) {
+        this.isSyncing = true;
+      }
       this.syncStatus = "A atualizar...";
       try {
         const headers = {
@@ -1168,7 +1202,7 @@ createApp({
           method: "POST",
           headers,
           body: JSON.stringify({
-            p_license_key: this.cloudConfig.licenseKey.trim()
+            p_license_key: this.cleanLicenseKey
           })
         });
 
@@ -1182,14 +1216,15 @@ createApp({
         this.licenseVerified = true;
 
         if (data && data.ciphertext) {
-          const decrypted = await decryptPayload(data.ciphertext, this.cloudConfig.secretPassphrase);
+          const decrypted = await decryptPayload(data.ciphertext, this.cleanPassphrase);
           this.mergeVaultState(decrypted);
           this.lastVaultUpdatedAt = data.updated_at || null;
           this.saveState(false);
 
           if (!isConflictMerge && (this.hasPendingSync || this.transactions.length > (decrypted.transactions || []).length)) {
+            this.isSyncing = false;
             await this.pushToCloud(closeModal);
-            return;
+            return true;
           }
 
           this.syncStatus = "Cofre Atualizado (E2EE)";
@@ -1198,12 +1233,14 @@ createApp({
           this.lastVaultUpdatedAt = null;
           this.saveState(false);
           if (this.transactions.length > 0 && !isConflictMerge) {
+            this.isSyncing = false;
             await this.pushToCloud(closeModal);
-            return;
+            return true;
           }
           this.syncStatus = "Cofre Sincronizado (E2EE)";
           if (closeModal) this.showSyncModal = false;
         }
+        return true;
       } catch (err) {
         if (err && err.isServerRejection) {
           this.licenseVerified = false;
@@ -1216,8 +1253,11 @@ createApp({
           this.syncError = `Erro: ${err.message || "Falha ao sincronizar"}`;
           this.syncStatus = "Erro de Licença / Password";
         }
+        return false;
       } finally {
-        this.isSyncing = false;
+        if (!isConflictMerge) {
+          this.isSyncing = false;
+        }
       }
     },
     renderCharts() {
