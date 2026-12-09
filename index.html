@@ -392,7 +392,7 @@
           <button v-if="!txForm.id" type="button" @click="saveTx(true)" class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 px-3.5 py-2 rounded-full text-xs sm:text-sm font-semibold">
             Guardar e Novo
           </button>
-          <button type="submit" class="bg-blue-600 hover:bg-blue-500 text-white px-5 py-2 rounded-full text-xs sm:text-sm font-semibold">Guardar</button>
+          <button type="submit" class="bg-blue-600 hover:bg-blue-500 text-white px-6 py-2 rounded-full text-xs sm:text-sm font-semibold">Guardar</button>
         </div>
       </div>
     </form>
@@ -834,44 +834,50 @@ createApp({
   async mounted() {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved) {
-      const parsed = JSON.parse(saved);
-      this.categories = parsed.categories || INITIAL_CATEGORIES;
-      this.transactions = parsed.transactions || [];
-      this.cycleDay = parsed.cycleDay || 26;
-      this.lastVaultUpdatedAt = parsed.lastVaultUpdatedAt || null;
-      this.deletedTxIds = parsed.deletedTxIds || [];
-      this.deletedCatIds = parsed.deletedCatIds || [];
-      this.hasPendingSync = Boolean(parsed.hasPendingSync);
-      this.hasLocalCatChanges = Boolean(parsed.hasLocalCatChanges);
-      this.licenseVerified = Boolean(parsed.licenseVerified);
-      if (parsed.cloudConfig) {
-        const remember = parsed.cloudConfig.rememberPassphrase !== undefined
-          ? Boolean(parsed.cloudConfig.rememberPassphrase)
-          : true;
-        this.cloudConfig = {
-          licenseKey: (parsed.cloudConfig.licenseKey || "").trim().toUpperCase(),
-          secretPassphrase: "",
-          memberName: parsed.cloudConfig.memberName || "",
-          rememberPassphrase: remember
-        };
-      }
-      sessionStorage.removeItem("finvault_session_key");
-
-      if (this.cloudConfig.rememberPassphrase && this.cleanLicenseKey) {
-        try {
-          const rec = await loadVaultKeyFromIDB();
-          if (rec && rec.key && rec.salt) {
-            this.vaultKey = rec.key;
-            this.vaultSalt = rec.salt;
-            this.vaultIter = rec.iter || 600000;
-          }
-        } catch (e) {
-          console.warn("IndexedDB indisponível:", e);
+      try {
+        const parsed = JSON.parse(saved);
+        this.categories = parsed.categories || INITIAL_CATEGORIES;
+        this.transactions = parsed.transactions || [];
+        this.cycleDay = parsed.cycleDay || 26;
+        this.lastVaultUpdatedAt = parsed.lastVaultUpdatedAt || null;
+        this.deletedTxIds = parsed.deletedTxIds || [];
+        this.deletedCatIds = parsed.deletedCatIds || [];
+        this.hasPendingSync = Boolean(parsed.hasPendingSync);
+        this.hasLocalCatChanges = Boolean(parsed.hasLocalCatChanges);
+        this.licenseVerified = Boolean(parsed.licenseVerified);
+        if (parsed.cloudConfig) {
+          const remember = parsed.cloudConfig.rememberPassphrase !== undefined
+            ? Boolean(parsed.cloudConfig.rememberPassphrase)
+            : true;
+          this.cloudConfig = {
+            licenseKey: (parsed.cloudConfig.licenseKey || "").trim().toUpperCase(),
+            secretPassphrase: "",
+            memberName: parsed.cloudConfig.memberName || "",
+            rememberPassphrase: remember
+          };
         }
-      }
+        sessionStorage.removeItem("finvault_session_key");
 
-      if (this.hasLicenseOnly) {
-        this.syncStatus = "Cofre Bloqueado (Inserir Senha)";
+        if (this.cloudConfig.rememberPassphrase && this.cleanLicenseKey) {
+          try {
+            const rec = await loadVaultKeyFromIDB();
+            if (rec && rec.key && rec.salt) {
+              this.vaultKey = rec.key;
+              this.vaultSalt = rec.salt;
+              this.vaultIter = rec.iter || 600000;
+            }
+          } catch (e) {
+            console.warn("IndexedDB indisponível:", e);
+          }
+        }
+
+        if (this.hasLicenseOnly) {
+          this.syncStatus = "Cofre Bloqueado (Inserir Senha)";
+        }
+      } catch (e) {
+        console.warn("Dados locais corrompidos; a iniciar com configuração limpa:", e);
+        localStorage.removeItem(STORAGE_KEY);
+        this.categories = INITIAL_CATEGORIES;
       }
     } else {
       this.categories = INITIAL_CATEGORIES;
@@ -1171,9 +1177,11 @@ createApp({
       };
       const blob = new Blob([JSON.stringify(cleanExport, null, 2)], { type: "application/json" });
       const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
+      const url = URL.createObjectURL(blob);
+      a.href = url;
       a.download = `financas_backup_${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     },
     exportCSV() {
       if (!this.isProUnlocked) {
@@ -1198,9 +1206,11 @@ createApp({
       const csvContent = "\uFEFF" + [headers.join(";"), ...rows].join("\n");
       const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
       const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
+      const url = URL.createObjectURL(blob);
+      a.href = url;
       a.download = `financas_movimentos_${new Date().toISOString().slice(0, 10)}.csv`;
       a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     },
     importJSON(e) {
       if (!this.isProUnlocked) {
