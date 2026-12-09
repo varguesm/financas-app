@@ -34,7 +34,7 @@
     <div class="flex items-center gap-2">
       <span class="material-icons text-emerald-400">lock</span>
       <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">Finanças & Cash Flow</h1>
-      <button @click="pullFromCloud(true)" class="text-[11px] px-2.5 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300 flex items-center gap-1 hover:bg-slate-700" title="Clica para forçar atualização">
+      <button @click="onHeaderSyncClick" class="text-[11px] px-2.5 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300 flex items-center gap-1 hover:bg-slate-700" title="Clica para sincronizar ou configurar cofre">
         <span class="material-icons text-[13px]" :class="isSyncing ? 'animate-spin text-blue-400' : 'text-emerald-400'">sync</span>
         <span class="hidden sm:inline">{{ syncStatus }}</span>
       </button>
@@ -55,6 +55,27 @@
   </header>
 
   <main class="max-w-6xl mx-auto p-3 sm:p-6 flex flex-col gap-4">
+
+    <!-- AVISO DE ESTADO LOCAL / COFRE BLOQUEADO -->
+    <div v-if="hasLicenseOnly" class="bg-rose-950/50 border border-rose-700/70 px-4 py-2.5 rounded-2xl flex items-center justify-between flex-wrap gap-2">
+      <div class="flex items-center gap-2 text-xs text-rose-400">
+        <span class="material-icons text-base">lock_open</span>
+        <span><b>Cofre bloqueado:</b> novos registos ficam apenas neste dispositivo até desbloqueares com a palavra-passe.</span>
+      </div>
+      <button @click="showSyncModal = true" class="bg-slate-800 hover:bg-slate-700 border border-rose-700/70 text-rose-400 px-3 py-1 rounded-lg text-xs font-bold shrink-0">
+        Desbloquear
+      </button>
+    </div>
+
+    <div v-else-if="!isCloudConfigured && transactions.length > 0" class="bg-amber-950/40 border border-amber-800/60 px-4 py-2.5 rounded-2xl flex items-center justify-between flex-wrap gap-2">
+      <div class="flex items-center gap-2 text-xs text-amber-300/90">
+        <span class="material-icons text-base text-amber-400">cloud_off</span>
+        <span><b>Modo Local:</b> tens {{ transactions.length }} registo(s) apenas neste dispositivo (não sincronizados com o agregado).</span>
+      </div>
+      <button @click="showSyncModal = true" class="bg-slate-800 hover:bg-slate-700 border border-amber-800/60 text-amber-400 px-3 py-1 rounded-lg text-xs font-bold shrink-0">
+        Ligar Cofre
+      </button>
+    </div>
 
     <!-- BARRA DE ANO FISCAL E CICLO MENSAL -->
     <div class="bg-slate-900 border border-slate-800 p-3 rounded-2xl shadow-md flex flex-col gap-2">
@@ -307,8 +328,13 @@
 
   <!-- MODAL 1: REGISTAR / EDITAR MOVIMENTO -->
   <div v-if="showTxModal" class="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4">
-    <div class="bg-slate-900 border border-slate-700 w-full max-w-md rounded-2xl p-5 shadow-2xl">
-      <h2 class="text-lg font-bold text-white mb-3">{{ txForm.id ? 'Editar Movimento' : 'Registar Movimento' }}</h2>
+    <form @submit.prevent="saveTx(false)" class="bg-slate-900 border border-slate-700 w-full max-w-md rounded-2xl p-5 shadow-2xl">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-lg font-bold text-white">{{ txForm.id ? 'Editar Movimento' : 'Registar Movimento' }}</h2>
+        <span v-if="txSavedFeedback" class="text-xs font-bold text-emerald-400 bg-emerald-950/40 border border-emerald-800/60 px-2.5 py-0.5 rounded-full">
+          {{ txSavedFeedback }}
+        </span>
+      </div>
 
       <div class="flex flex-col gap-3">
         <div>
@@ -328,12 +354,12 @@
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label class="text-xs text-slate-400">Valor (€)</label>
-            <input type="number" step="0.01" min="0.01" v-model.number="txForm.amount" placeholder="0.00"
+            <input ref="txAmountInput" type="number" step="0.01" min="0.01" v-model.number="txForm.amount" placeholder="0.00" required
               class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm text-white mt-1">
           </div>
           <div>
             <label class="text-xs text-slate-400">Data</label>
-            <input type="date" v-model="txForm.date"
+            <input type="date" v-model="txForm.date" required
               class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm text-white mt-1">
           </div>
         </div>
@@ -354,11 +380,22 @@
         </div>
       </div>
 
-      <div class="flex justify-end gap-2 mt-5">
-        <button @click="showTxModal = false" class="px-4 py-2 text-sm text-slate-400 hover:text-white">Cancelar</button>
-        <button @click="saveTx" class="bg-blue-600 hover:bg-blue-500 text-white px-6 py-2 rounded-full text-sm font-semibold">Guardar</button>
+      <div class="mt-4 pt-3 border-t border-slate-800 flex items-center justify-between flex-wrap gap-2">
+        <div class="text-[11px] flex items-center gap-1"
+          :class="isProUnlocked ? 'text-emerald-400' : (hasLicenseOnly ? 'text-rose-400' : 'text-amber-400')">
+          <span class="material-icons text-sm">{{ isProUnlocked ? 'lock' : (hasLicenseOnly ? 'lock_open' : 'cloud_off') }}</span>
+          <span>{{ isProUnlocked ? 'Sincronização Cloud ativa' : (hasLicenseOnly ? 'Cofre bloqueado (só local)' : 'Apenas neste dispositivo') }}</span>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button type="button" @click="showTxModal = false" class="px-3 py-2 text-xs sm:text-sm text-slate-400 hover:text-white">Cancelar</button>
+          <button v-if="!txForm.id" type="button" @click="saveTx(true)" class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 px-3.5 py-2 rounded-full text-xs sm:text-sm font-semibold">
+            Guardar e Novo
+          </button>
+          <button type="submit" class="bg-blue-600 hover:bg-blue-500 text-white px-5 py-2 rounded-full text-xs sm:text-sm font-semibold">Guardar</button>
+        </div>
       </div>
-    </div>
+    </form>
   </div>
 
   <!-- MODAL 2: GERIR CATEGORIAS -->
@@ -698,7 +735,9 @@ createApp({
       lastVaultUpdatedAt: null,
       deletedTxIds: [],
       deletedCatIds: [],
-      hasPendingSync: false
+      hasPendingSync: false,
+      hasLocalCatChanges: false,
+      txSavedFeedback: ""
     };
   },
   computed: {
@@ -803,6 +842,7 @@ createApp({
       this.deletedTxIds = parsed.deletedTxIds || [];
       this.deletedCatIds = parsed.deletedCatIds || [];
       this.hasPendingSync = Boolean(parsed.hasPendingSync);
+      this.hasLocalCatChanges = Boolean(parsed.hasLocalCatChanges);
       this.licenseVerified = Boolean(parsed.licenseVerified);
       if (parsed.cloudConfig) {
         const remember = parsed.cloudConfig.rememberPassphrase !== undefined
@@ -856,9 +896,31 @@ createApp({
     }
 
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") autoSyncHandler();
+      if (document.visibilityState === "visible") {
+        autoSyncHandler();
+      } else if (document.visibilityState === "hidden" && this._pushTimer) {
+        clearTimeout(this._pushTimer);
+        this._pushTimer = null;
+        if (this.isCloudConfigured && !this.isSyncing) {
+          this.pushToCloud(false);
+        }
+      }
     });
     window.addEventListener("online", autoSyncHandler);
+
+    this._autoSyncInterval = setInterval(() => {
+      if (
+        document.visibilityState === "visible" &&
+        navigator.onLine &&
+        this.isCloudConfigured &&
+        !this.isSyncing &&
+        !this.showTxModal &&
+        !this.showCatModal &&
+        !this.showSyncModal
+      ) {
+        autoSyncHandler();
+      }
+    }, 60000);
   },
   methods: {
     onLicenseInput() {
@@ -885,6 +947,29 @@ createApp({
       sessionStorage.removeItem("finvault_session_key");
       window.location.reload();
     },
+    onHeaderSyncClick() {
+      if (!this.isCloudConfigured) {
+        this.showSyncModal = true;
+        return;
+      }
+      if (this._pushTimer) {
+        clearTimeout(this._pushTimer);
+        this._pushTimer = null;
+      }
+      if (this.hasPendingSync) {
+        this.pushToCloud(false);
+      } else {
+        this.pullFromCloud(false);
+      }
+    },
+    schedulePushToCloud() {
+      if (this._pushTimer) clearTimeout(this._pushTimer);
+      this.syncStatus = "A guardar...";
+      this._pushTimer = setTimeout(() => {
+        this._pushTimer = null;
+        this.pushToCloud(false);
+      }, 1500);
+    },
     saveState(pushRemote = false, deletedTxId = null) {
       if (deletedTxId && !this.deletedTxIds.includes(deletedTxId)) {
         this.deletedTxIds.push(deletedTxId);
@@ -901,6 +986,7 @@ createApp({
         deletedTxIds: this.deletedTxIds,
         deletedCatIds: this.deletedCatIds,
         hasPendingSync: this.hasPendingSync,
+        hasLocalCatChanges: this.hasLocalCatChanges,
         licenseVerified: this.licenseVerified,
         cloudConfig: {
           licenseKey: this.cleanLicenseKey,
@@ -909,7 +995,7 @@ createApp({
         }
       }));
       if (pushRemote && this.isCloudConfigured) {
-        this.pushToCloud(false);
+        this.schedulePushToCloud();
       } else if (this.hasLicenseOnly) {
         this.syncStatus = "Cofre Bloqueado (Local)";
       } else if (!this.isCloudConfigured) {
@@ -975,7 +1061,11 @@ createApp({
         member: this.cloudConfig.memberName || ""
       };
       if (!catId) this.onFormGroupChange();
+      this.txSavedFeedback = "";
       this.showTxModal = true;
+      this.$nextTick(() => {
+        if (this.$refs.txAmountInput) this.$refs.txAmountInput.focus();
+      });
     },
     openEditTxModal(tx) {
       const grp = this.getCatGroup(tx.categoryId);
@@ -988,9 +1078,13 @@ createApp({
         description: tx.description,
         member: tx.member || ""
       };
+      this.txSavedFeedback = "";
       this.showTxModal = true;
+      this.$nextTick(() => {
+        if (this.$refs.txAmountInput) this.$refs.txAmountInput.focus();
+      });
     },
-    async saveTx() {
+    async saveTx(keepOpen = false) {
       if (!(Number(this.txForm.amount) > 0) || !this.txForm.categoryId || !this.txForm.date) return;
       const nowTs = Date.now();
       if (this.txForm.id) {
@@ -1003,7 +1097,19 @@ createApp({
       this.selectedMonth = am;
       this.fiscalYear = am >= 10 ? ay : ay - 1;
       this.saveState(true);
-      this.showTxModal = false;
+
+      if (keepOpen && !this.txForm.id) {
+        this.txForm.amount = null;
+        this.txForm.description = "";
+        this.txSavedFeedback = "Guardado ✓";
+        if (this._feedbackTimer) clearTimeout(this._feedbackTimer);
+        this._feedbackTimer = setTimeout(() => { this.txSavedFeedback = ""; }, 2000);
+        this.$nextTick(() => {
+          if (this.$refs.txAmountInput) this.$refs.txAmountInput.focus();
+        });
+      } else {
+        this.showTxModal = false;
+      }
     },
     deleteTx(id) {
       this.transactions = this.transactions.filter(t => t.id !== id);
@@ -1012,9 +1118,11 @@ createApp({
     createCategory() {
       const name = (this.newCat.name || "").trim();
       if (!name) return;
-      const newId = this.categories.length ? Math.max(...this.categories.map(c => c.id)) + 1 : 1;
+      const maxExisting = this.categories.length ? Math.max(...this.categories.map(c => c.id)) : 0;
+      const newId = Math.max(Date.now(), maxExisting + 1);
       this.categories.push({ id: newId, name, group: this.newCat.group, icon: "category" });
       this.deletedCatIds = this.deletedCatIds.filter(x => x !== newId);
+      this.hasLocalCatChanges = true;
       this.newCat.name = "";
       this.saveState(true);
     },
@@ -1031,6 +1139,7 @@ createApp({
 
       this.categories = this.categories.filter(c => c.id !== id);
       this.transactions = this.transactions.filter(t => t.categoryId !== id);
+      this.hasLocalCatChanges = true;
       this.saveState(true);
     },
     getAnnualCell(gKey, mNum) {
@@ -1163,6 +1272,7 @@ createApp({
             alert("Backup restaurado com sucesso!");
           }
 
+          if (validCats && validCats.length) this.hasLocalCatChanges = true;
           this.saveState(true);
           this.showSyncModal = false;
         } catch (err) {
@@ -1194,7 +1304,7 @@ createApp({
       this.transactions = Array.from(mergedTxMap.values());
 
       const remoteCats = (remoteData.categories || INITIAL_CATEGORIES).filter(c => !deletedCatSet.has(c.id));
-      if (!this.hasPendingSync) {
+      if (!this.hasLocalCatChanges) {
         this.categories = remoteCats;
       } else {
         const mergedCatMap = new Map();
@@ -1210,6 +1320,10 @@ createApp({
       }
     },
     async pushToCloud(closeModal = false, retryDepth = 0) {
+      if (this._pushTimer) {
+        clearTimeout(this._pushTimer);
+        this._pushTimer = null;
+      }
       this.syncError = "";
       if (!this.isCloudConfigured) {
         this.syncError = "Insere a Chave de Licença e a Palavra-Passe de Encriptação.";
@@ -1299,6 +1413,7 @@ createApp({
           this.lastVaultUpdatedAt = data.updated_at;
         }
         this.hasPendingSync = false;
+        this.hasLocalCatChanges = false;
         this.saveState(false);
         this.syncStatus = "Cofre Sincronizado (E2EE)";
         if (closeModal) this.showSyncModal = false;
@@ -1360,6 +1475,19 @@ createApp({
         this.licenseVerified = true;
 
         if (data && data.ciphertext) {
+          if (
+            !isConflictMerge &&
+            !this.cleanPassphrase &&
+            data.updated_at &&
+            data.updated_at === this.lastVaultUpdatedAt &&
+            !this.hasPendingSync &&
+            !this.hasLocalCatChanges
+          ) {
+            this.syncStatus = "Cofre Atualizado (E2EE)";
+            if (closeModal) this.showSyncModal = false;
+            return true;
+          }
+
           const pkg = JSON.parse(data.ciphertext);
           const pkgIter = Number(pkg.iter) || 150000;
           const typedPass = this.cleanPassphrase;
@@ -1392,7 +1520,7 @@ createApp({
           this.lastVaultUpdatedAt = data.updated_at || null;
           this.saveState(false);
 
-          if (!isConflictMerge && (this.hasPendingSync || this.transactions.length > (decrypted.transactions || []).length)) {
+          if (!isConflictMerge && (this.hasPendingSync || this.hasLocalCatChanges || this.transactions.length > (decrypted.transactions || []).length)) {
             this.isSyncing = false;
             await this.pushToCloud(closeModal);
             return true;
