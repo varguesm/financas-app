@@ -12,7 +12,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-title" content="FinVault">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://isrxzrkirnjqelxfqusy.supabase.co; base-uri 'self'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://isrxzrkirnjqelxfqusy.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self';">
   <link rel="stylesheet" href="/styles.css">
   <script src="/vendor/vue.global.prod.js"></script>
   <script src="/vendor/plotly-2.35.2.min.js"></script>
@@ -933,6 +933,7 @@ createApp({
       this.licenseVerified = false;
       this.vaultKey = null;
       this.vaultSalt = null;
+      this.lastVaultUpdatedAt = null;
     },
     async onRememberChange() {
       if (!this.cloudConfig.rememberPassphrase) {
@@ -984,22 +985,26 @@ createApp({
       if (pushRemote) {
         this.hasPendingSync = true;
       }
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        categories: this.categories,
-        transactions: this.transactions,
-        cycleDay: this.cycleDay,
-        lastVaultUpdatedAt: this.lastVaultUpdatedAt,
-        deletedTxIds: this.deletedTxIds,
-        deletedCatIds: this.deletedCatIds,
-        hasPendingSync: this.hasPendingSync,
-        hasLocalCatChanges: this.hasLocalCatChanges,
-        licenseVerified: this.licenseVerified,
-        cloudConfig: {
-          licenseKey: this.cleanLicenseKey,
-          memberName: this.cloudConfig.memberName,
-          rememberPassphrase: this.cloudConfig.rememberPassphrase
-        }
-      }));
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          categories: this.categories,
+          transactions: this.transactions,
+          cycleDay: this.cycleDay,
+          lastVaultUpdatedAt: this.lastVaultUpdatedAt,
+          deletedTxIds: this.deletedTxIds,
+          deletedCatIds: this.deletedCatIds,
+          hasPendingSync: this.hasPendingSync,
+          hasLocalCatChanges: this.hasLocalCatChanges,
+          licenseVerified: this.licenseVerified,
+          cloudConfig: {
+            licenseKey: this.cleanLicenseKey,
+            memberName: this.cloudConfig.memberName,
+            rememberPassphrase: this.cloudConfig.rememberPassphrase
+          }
+        }));
+      } catch (e) {
+        console.warn("Não foi possível guardar no localStorage:", e);
+      }
       if (pushRemote && this.isCloudConfigured) {
         this.schedulePushToCloud();
       } else if (this.hasLicenseOnly) {
@@ -1539,6 +1544,23 @@ createApp({
           this.syncStatus = "Cofre Atualizado (E2EE)";
           if (closeModal) this.showSyncModal = false;
         } else {
+          const typedPass = this.cleanPassphrase;
+          if (typedPass) {
+            if (typedPass.length < 8) {
+              throw new Error("A Palavra-Passe de Encriptação deve ter pelo menos 8 caracteres.");
+            }
+            const saltBytes = window.crypto.getRandomValues(new Uint8Array(16));
+            const newSalt = bytesToBase64(saltBytes);
+            const newIter = 600000;
+            const newKey = await deriveAESKey(typedPass, saltBytes, newIter);
+            this.vaultKey = newKey;
+            this.vaultSalt = newSalt;
+            this.vaultIter = newIter;
+            if (this.cloudConfig.rememberPassphrase) {
+              await saveVaultKeyToIDB({ key: newKey, salt: newSalt, iter: newIter }).catch(() => {});
+            }
+            this.cloudConfig.secretPassphrase = "";
+          }
           this.lastVaultUpdatedAt = null;
           this.saveState(false);
           if (this.transactions.length > 0 && !isConflictMerge) {
