@@ -11,6 +11,9 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-title" content="FinVault">
+  <span id="dev-badge" class="hidden ml-2 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/40">
+  DEV
+  </span>
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://isrxzrkirnjqelxfqusy.supabase.co https://lwbxilwcwyxtfrevnwtz.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self';">
   <link rel="stylesheet" href="/styles.css">
@@ -546,6 +549,15 @@ const SUPABASE_URL = IS_DEV
 const SUPABASE_KEY = IS_DEV
   ? "sb_publishable_fll5W56vJxrsPEnQcdBcnA_BfMZkvAK"
   : "sb_publishable_RUu98bySzUg82q6Gd55KBw_xuDqtJx8";
+
+if (IS_DEV) {
+  const showDevBadge = () => document.getElementById("dev-badge")?.classList.remove("hidden");
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", showDevBadge);
+  } else {
+    showDevBadge();
+  }
+}
 
 // ============================================================================
 // ARMAZENAMENTO SEGURO DE CRYPTOKEY NÃO-EXPORTÁVEL (INDEXEDDB)
