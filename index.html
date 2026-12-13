@@ -270,24 +270,69 @@
       <div v-if="!report.transactions.length" class="text-slate-500 italic py-8 text-center">
         Sem movimentos registados neste período contabilístico.
       </div>
-      <div v-else class="divide-y divide-slate-800">
-        <div v-for="t in report.transactions" :key="t.id" class="flex justify-between items-center py-2.5 px-2 hover:bg-slate-800/40 rounded-lg">
-          <div class="flex items-center gap-3 overflow-hidden">
-            <span class="material-icons" :style="{ color: groups[getCatGroup(t.categoryId)].color }">{{ getCatIcon(t.categoryId) }}</span>
-            <div class="flex flex-col truncate">
-              <div class="flex items-center gap-2">
-                <span class="font-bold text-sm text-slate-100 truncate">{{ getCatName(t.categoryId) }}</span>
-                <span v-if="t.member" class="text-[10px] bg-slate-800 border border-slate-700 text-slate-300 px-1.5 py-0.5 rounded">{{ t.member }}</span>
-              </div>
-              <span class="text-xs text-slate-400 truncate">{{ t.description || 'Sem nota' }} • Data: {{ fmtDatePT(t.date) }}</span>
-            </div>
+      <div v-else>
+        <!-- Barra de Filtros -->
+        <div class="flex flex-wrap items-center gap-2 pb-3 mb-3 border-b border-slate-800">
+          <select v-model="historyFilter.categoryId" class="bg-slate-800 border border-slate-700 text-slate-200 text-xs rounded-lg px-2 py-1.5">
+            <option value="">Todas as categorias</option>
+            <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.name }}</option>
+          </select>
+
+          <select v-if="availableMembers.length" v-model="historyFilter.member" class="bg-slate-800 border border-slate-700 text-slate-200 text-xs rounded-lg px-2 py-1.5">
+            <option value="">Todos os utilizadores</option>
+            <option v-for="m in availableMembers" :key="m" :value="m">{{ m }}</option>
+          </select>
+
+          <div class="flex items-center gap-1 text-xs text-slate-400">
+            <span>De:</span>
+            <input type="date" v-model="historyFilter.dateFrom" class="bg-slate-800 border border-slate-700 text-slate-200 text-xs rounded-lg px-2 py-1">
           </div>
-          <div class="flex items-center gap-2 shrink-0">
-            <span class="font-bold text-sm" :class="getCatGroup(t.categoryId) === 'INCOME' ? 'text-emerald-400' : 'text-slate-200'">
-              {{ getCatGroup(t.categoryId) === 'INCOME' ? '+' : '-' }}{{ fmtMoney(t.amount) }} €
-            </span>
-            <button @click="openEditTxModal(t)" class="p-1 text-blue-400 hover:bg-slate-800 rounded"><span class="material-icons text-base">edit</span></button>
-            <button @click="deleteTx(t.id)" class="p-1 text-rose-400 hover:bg-slate-800 rounded"><span class="material-icons text-base">delete_outline</span></button>
+
+          <div class="flex items-center gap-1 text-xs text-slate-400">
+            <span>Até:</span>
+            <input type="date" v-model="historyFilter.dateTo" class="bg-slate-800 border border-slate-700 text-slate-200 text-xs rounded-lg px-2 py-1">
+          </div>
+
+          <button
+            v-if="hasActiveHistoryFilters"
+            @click="historyFilter = { categoryId: '', member: '', dateFrom: '', dateTo: '' }"
+            class="text-xs text-rose-400 hover:underline px-2 py-1"
+          >
+            Limpar filtros
+          </button>
+        </div>
+
+        <!-- Resumo dos resultados filtrados -->
+        <div class="flex justify-between items-center text-xs text-slate-400 mb-2 px-1">
+          <span>{{ filteredHistoryTxs.length }} movimento(s)</span>
+          <span class="font-bold" :class="filteredHistoryTotal >= 0 ? 'text-emerald-400' : 'text-slate-200'">
+            Saldo filtrado: {{ filteredHistoryTotal >= 0 ? '+' : '-' }}{{ fmtMoney(Math.abs(filteredHistoryTotal)) }} €
+          </span>
+        </div>
+
+        <!-- Lista filtrada -->
+        <div v-if="!filteredHistoryTxs.length" class="text-slate-500 italic py-6 text-center text-sm">
+          Nenhum movimento corresponde aos filtros aplicados.
+        </div>
+        <div v-else class="divide-y divide-slate-800">
+          <div v-for="t in filteredHistoryTxs" :key="t.id" class="flex justify-between items-center py-2.5 px-2 hover:bg-slate-800/40 rounded-lg">
+            <div class="flex items-center gap-3 overflow-hidden">
+              <span class="material-icons" :style="{ color: groups[getCatGroup(t.categoryId)].color }">{{ getCatIcon(t.categoryId) }}</span>
+              <div class="flex flex-col truncate">
+                <div class="flex items-center gap-2">
+                  <span class="font-bold text-sm text-slate-100 truncate">{{ getCatName(t.categoryId) }}</span>
+                  <span v-if="t.member" class="text-[10px] bg-slate-800 border border-slate-700 text-slate-300 px-1.5 py-0.5 rounded">{{ t.member }}</span>
+                </div>
+                <span class="text-xs text-slate-400 truncate">{{ t.description || 'Sem nota' }} • Data: {{ fmtDatePT(t.date) }}</span>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="font-bold text-sm" :class="getCatGroup(t.categoryId) === 'INCOME' ? 'text-emerald-400' : 'text-slate-200'">
+                {{ getCatGroup(t.categoryId) === 'INCOME' ? '+' : '-' }}{{ fmtMoney(t.amount) }} €
+              </span>
+              <button @click="openEditTxModal(t)" class="p-1 text-blue-400 hover:bg-slate-800 rounded"><span class="material-icons text-base">edit</span></button>
+              <button @click="deleteTx(t.id)" class="p-1 text-rose-400 hover:bg-slate-800 rounded"><span class="material-icons text-base">delete_outline</span></button>
+            </div>
           </div>
         </div>
       </div>
@@ -757,7 +802,8 @@ createApp({
       deletedCatIds: [],
       hasPendingSync: false,
       hasLocalCatChanges: false,
-      txSavedFeedback: ""
+      txSavedFeedback: "",
+      historyFilter: { categoryId: "", member: "", dateFrom: "", dateTo: "" }
     };
   },
   computed: {
@@ -791,6 +837,33 @@ createApp({
       const [y, m] = this.getAccYearMonth(this.txForm.date, this.cycleDay);
       const mObj = this.fiscalMonths.find(x => x.num === m);
       return `→ Contabilizado em ${mObj ? mObj.name : m}/${String(y).slice(-2)} (Ciclo dia ${this.cycleDay})`;
+    },
+    availableMembers() {
+      const set = new Set();
+      this.report.transactions.forEach(t => {
+        if (t.member && t.member.trim()) set.add(t.member.trim());
+      });
+      return Array.from(set).sort();
+    },
+    hasActiveHistoryFilters() {
+      const f = this.historyFilter;
+      return Boolean(f.categoryId || f.member || f.dateFrom || f.dateTo);
+    },
+    filteredHistoryTxs() {
+      const f = this.historyFilter;
+      return this.report.transactions.filter(t => {
+        if (f.categoryId && String(t.categoryId) !== String(f.categoryId)) return false;
+        if (f.member && (t.member || "").trim() !== f.member) return false;
+        if (f.dateFrom && t.date < f.dateFrom) return false;
+        if (f.dateTo && t.date > f.dateTo) return false;
+        return true;
+      });
+    },
+    filteredHistoryTotal() {
+      return this.filteredHistoryTxs.reduce((acc, t) => {
+        const val = Number(t.amount) || 0;
+        return acc + (this.getCatGroup(t.categoryId) === "INCOME" ? val : -val);
+      }, 0);
     },
     report() {
       const [fyStart] = this.getMonthBounds(this.fiscalYear, 10, this.cycleDay);
