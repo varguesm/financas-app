@@ -12,7 +12,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-title" content="FinVault">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://isrxzrkirnjqelxfqusy.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://isrxzrkirnjqelxfqusy.supabase.co https://lwbxilwcwyxtfrevnwtz.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self';">
   <link rel="stylesheet" href="/styles.css">
   <script src="/vendor/vue.global.prod.js"></script>
   <script src="/vendor/plotly-2.35.2.min.js"></script>
@@ -536,8 +536,16 @@ const { createApp } = Vue;
 // CONFIGURAÇÃO DO BACKEND BLINDADO (SUPABASE RPC)
 // ============================================================================
 const STORAGE_KEY = "financas_pwa_data";
-const SUPABASE_URL = "https://isrxzrkirnjqelxfqusy.supabase.co";
-const SUPABASE_KEY = "sb_publishable_RUu98bySzUg82q6Gd55KBw_xuDqtJx8";
+
+const IS_DEV = ["localhost", "127.0.0.1"].includes(window.location.hostname) || window.location.hostname.endsWith(".pages.dev");
+
+const SUPABASE_URL = IS_DEV
+  ? "https://lwbxilwcwyxtfrevnwtz.supabase.co"
+  : "https://isrxzrkirnjqelxfqusy.supabase.co";
+
+const SUPABASE_KEY = IS_DEV
+  ? "sb_publishable_fll5W56vJxrsPEnQcdBcnA_BfMZkvAK"
+  : "sb_publishable_RUu98bySzUg82q6Gd55KBw_xuDqtJx8";
 
 // ============================================================================
 // ARMAZENAMENTO SEGURO DE CRYPTOKEY NÃO-EXPORTÁVEL (INDEXEDDB)
