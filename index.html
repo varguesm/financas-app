@@ -46,20 +46,6 @@
       <button @click="showCatModal = true" class="px-2.5 py-1.5 text-xs sm:text-sm text-slate-300 hover:bg-slate-800 rounded-lg flex items-center gap-1">
         <span class="material-icons text-sm">category</span> <span class="hidden sm:inline">Categorias</span>
       </button>
-      <button
-  @click="openRecurringModal"
-  class="flex items-center gap-1 bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold px-2.5 py-1.5 rounded-lg hover:bg-slate-700"
-  title="Movimentos Recorrentes"
->
-  <span class="material-icons text-sm text-blue-400">autorenew</span>
-  <span class="hidden sm:inline">Recorrentes</span>
-  <span
-    v-if="pendingRecurringTxs.length"
-    style="background:#f59e0b; color:#0f172a; font-size:10px; font-weight:700; padding:1px 6px; border-radius:9999px;"
-  >
-    {{ pendingRecurringTxs.length }}
-  </span>
-</button>
       <button @click="showSyncModal = true" class="px-2.5 py-1.5 text-xs sm:text-sm rounded-lg flex items-center gap-1"
         :class="isProUnlocked ? 'text-emerald-400 bg-emerald-950/40 border border-emerald-800/60' : (hasLicenseOnly ? 'text-rose-400 bg-rose-950/50 border border-rose-700/70 animate-pulse' : 'text-amber-400 bg-amber-950/40 border border-amber-800/60')">
         <span class="material-icons text-sm">{{ isProUnlocked ? 'enhanced_encryption' : (hasLicenseOnly ? 'lock_open' : 'vpn_key') }}</span>
@@ -441,6 +427,10 @@
             <input type="text" v-model="txForm.member" placeholder="Ex: Eu"
               class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm text-white mt-1">
           </div>
+          <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer py-1">
+            <input type="checkbox" v-model="txForm.isRecurring" class="rounded bg-slate-800 border-slate-700">
+            <span>Movimento recorrente (lançar automaticamente todos os meses neste dia)</span>
+          </label>
         </div>
       </div>
 
@@ -590,119 +580,6 @@
       </div>
     </div>
   </div>
-
-   <!-- MODAL: MOVIMENTOS RECORRENTES -->
-<div v-if="showRecurringModal" style="position:fixed; inset:0; background:rgba(2,6,23,0.8); z-index:50; display:flex; align-items:center; justify-content:center; padding:16px;">
-  <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-md w-full" style="max-width:540px; max-height:88vh; overflow-y:auto;">
-    <div class="flex justify-between items-center pb-3 mb-3 border-b border-slate-800">
-      <div class="flex items-center gap-2">
-        <span class="material-icons text-blue-400">autorenew</span>
-        <h3 class="font-bold text-slate-100 text-sm">Movimentos Recorrentes</h3>
-      </div>
-      <button @click="showRecurringModal = false" class="text-slate-400 hover:text-slate-100 p-1">
-        <span class="material-icons text-base">close</span>
-      </button>
-    </div>
-
-    <!-- Ação rápida: lançar pendentes no mês atual -->
-    <div class="bg-slate-800/60 border border-slate-700 rounded-xl p-3 mb-4 flex justify-between items-center gap-2">
-      <div class="text-xs text-slate-300">
-        <span v-if="selectedMonth === null">Seleciona um mês específico para lançar os recorrentes.</span>
-        <span v-else-if="pendingRecurringTxs.length">
-          <strong>{{ pendingRecurringTxs.length }}</strong> recorrente(s) por lançar neste ciclo ({{ periodBoundsText }}).
-        </span>
-        <span v-else class="text-emerald-400">Todos os recorrentes ativos já foram lançados neste ciclo.</span>
-      </div>
-      <button
-        v-if="selectedMonth !== null && pendingRecurringTxs.length"
-        @click="applyPendingRecurring"
-        class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-3 py-1.5 rounded-lg shrink-0"
-      >
-        Lançar ({{ pendingRecurringTxs.length }})
-      </button>
-    </div>
-
-    <!-- Formulário para criar / editar recorrente -->
-    <div class="grid gap-2 pb-4 mb-4 border-b border-slate-800">
-      <div class="flex gap-2">
-        <select v-model="recurringForm.categoryId" class="bg-slate-800 border border-slate-700 text-slate-200 text-xs rounded-lg px-2 py-2 flex-1">
-          <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.name }}</option>
-        </select>
-        <input
-          type="number"
-          step="0.01"
-          v-model.number="recurringForm.amount"
-          placeholder="Valor (€)"
-          class="bg-slate-800 border border-slate-700 text-slate-200 text-xs rounded-lg px-2 py-2"
-          style="width:110px;"
-        >
-      </div>
-      <div class="flex gap-2">
-        <input
-          type="text"
-          v-model="recurringForm.description"
-          placeholder="Descrição (ex: Renda, Internet, Salário)"
-          class="bg-slate-800 border border-slate-700 text-slate-200 text-xs rounded-lg px-2 py-2 flex-1"
-        >
-        <input
-          type="number"
-          min="1"
-          max="31"
-          v-model.number="recurringForm.dayOfMonth"
-          placeholder="Dia"
-          title="Dia do mês (1 a 31)"
-          class="bg-slate-800 border border-slate-700 text-slate-200 text-xs rounded-lg px-2 py-2"
-          style="width:72px;"
-        >
-      </div>
-      <div class="flex justify-between items-center gap-2">
-        <input
-          type="text"
-          v-model="recurringForm.member"
-          placeholder="Utilizador (opcional)"
-          class="bg-slate-800 border border-slate-700 text-slate-200 text-xs rounded-lg px-2 py-2 flex-1"
-        >
-        <button @click="saveRecurringTx" class="bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold px-4 py-2 rounded-lg shrink-0">
-          {{ recurringForm.id ? 'Guardar' : 'Adicionar' }}
-        </button>
-      </div>
-    </div>
-
-    <!-- Lista de recorrentes -->
-    <div v-if="!recurringTxs.length" class="text-slate-500 italic text-xs text-center py-4">
-      Ainda sem movimentos recorrentes configurados.
-    </div>
-    <div v-else class="divide-y divide-slate-800">
-      <div v-for="r in recurringTxs" :key="r.id" class="flex justify-between items-center py-2 gap-2" :style="{ opacity: r.active ? 1 : 0.45 }">
-        <div class="flex items-center gap-2 overflow-hidden">
-          <span class="material-icons text-base" :style="{ color: groups[getCatGroup(r.categoryId)].color }">{{ getCatIcon(r.categoryId) }}</span>
-          <div class="flex flex-col truncate">
-            <span class="text-xs font-bold text-slate-100 truncate">
-              {{ getCatName(r.categoryId) }} <span v-if="r.description" class="font-normal text-slate-400">• {{ r.description }}</span>
-            </span>
-            <span class="text-[11px] text-slate-400">
-              Dia {{ r.dayOfMonth }} <span v-if="r.member">• {{ r.member }}</span> {{ r.active ? '' : '• Pausado' }}
-            </span>
-          </div>
-        </div>
-        <div class="flex items-center gap-1 shrink-0">
-          <span class="text-xs font-bold mr-1" :class="getCatGroup(r.categoryId) === 'INCOME' ? 'text-emerald-400' : 'text-slate-200'">
-            {{ getCatGroup(r.categoryId) === 'INCOME' ? '+' : '-' }}{{ fmtMoney(r.amount) }} €
-          </span>
-          <button @click="toggleRecurringActive(r)" class="p-1 text-slate-400 hover:text-slate-100" :title="r.active ? 'Pausar' : 'Ativar'">
-            <span class="material-icons text-base">{{ r.active ? 'pause_circle_outline' : 'play_circle_outline' }}</span>
-          </button>
-          <button @click="editRecurringTx(r)" class="p-1 text-blue-400 hover:bg-slate-800 rounded">
-            <span class="material-icons text-base">edit</span>
-          </button>
-          <button @click="deleteRecurringTx(r.id)" class="p-1 text-rose-400 hover:bg-slate-800 rounded">
-            <span class="material-icons text-base">delete_outline</span>
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
-</div>
 
 </div>
 
@@ -919,7 +796,7 @@ createApp({
       syncQueued: false,
       syncStatus: "Local",
       syncError: "",
-      txForm: { id: null, group: "ESSENTIAL", categoryId: firstEssential ? firstEssential.id : 1, amount: null, date: today, description: "", member: "" },
+      txForm: { id: null, group: "ESSENTIAL", categoryId: firstEssential ? firstEssential.id : 1, amount: null, date: today, description: "", member: "", isRecurring: false, recurringId: null },
       newCat: { name: "", group: "ESSENTIAL" },
       cloudConfig: { licenseKey: "", secretPassphrase: "", memberName: "", rememberPassphrase: true },
       vaultKey: null,
@@ -935,16 +812,6 @@ createApp({
       historyFilter: { categoryId: "", member: "", dateFrom: "", dateTo: "" },
       recurringTxs: [],
       deletedRecurringIds: [],
-      showRecurringModal: false,
-      recurringForm: {
-        id: null,
-        categoryId: firstEssential ? firstEssential.id : 1,
-        amount: null,
-        dayOfMonth: 1,
-        description: "",
-        member: "",
-        active: true
-      }
     };
   },
   computed: {
@@ -1005,13 +872,6 @@ createApp({
         const val = Number(t.amount) || 0;
         return acc + (this.getCatGroup(t.categoryId) === "INCOME" ? val : -val);
       }, 0);
-    },
-    pendingRecurringTxs() {
-      if (this.selectedMonth === null) return [];
-      const launchedIds = new Set(
-        this.report.transactions.filter(t => t.recurringId).map(t => t.recurringId)
-      );
-      return this.recurringTxs.filter(r => r.active && !launchedIds.has(r.id));
     },
     report() {
       const [fyStart] = this.getMonthBounds(this.fiscalYear, 10, this.cycleDay);
@@ -1074,6 +934,7 @@ createApp({
   },
   async mounted() {
     const saved = localStorage.getItem(STORAGE_KEY);
+    this.processAutoRecurring();
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
@@ -1314,7 +1175,8 @@ createApp({
         amount: null,
         date: defaultDate,
         description: "",
-        member: this.cloudConfig.memberName || ""
+        member: this.cloudConfig.memberName || "",
+        isRecurring: false,recurringId: null
       };
       if (!catId) this.onFormGroupChange();
       this.txSavedFeedback = "";
@@ -1324,6 +1186,7 @@ createApp({
       });
     },
     openEditTxModal(tx) {
+      const hasActiveRec = Boolean(t.recurringId && this.recurringTxs.some(r => r.id === t.recurringId && r.active));
       const grp = this.getCatGroup(tx.categoryId);
       this.txForm = {
         id: tx.id,
@@ -1332,7 +1195,9 @@ createApp({
         amount: tx.amount,
         date: tx.date,
         description: tx.description,
-        member: tx.member || ""
+        member: tx.member || "",
+        isRecurring: hasActiveRec,
+        recurringId: t.recurringId || null
       };
       this.txSavedFeedback = "";
       this.showTxModal = true;
@@ -1352,6 +1217,36 @@ createApp({
       const [ay, am] = this.getAccYearMonth(this.txForm.date, this.cycleDay);
       this.selectedMonth = am;
       this.fiscalYear = am >= 10 ? ay : ay - 1;
+      const [accY, accM] = this.getAccYearMonth(this.txForm.date, this.cycleDay);
+      const cycleKey = `${accY}-${String(accM).padStart(2, "0")}`;
+      const dayOfMonth = Number(this.txForm.date.slice(8, 10)) || 1;
+      const baseDesc = String(this.txForm.description || "").replace(/\s*\(Movimento recorrente\)\s*/gi, "").trim();
+
+      let recId = this.txForm.recurringId || null;
+
+      if (this.txForm.isRecurring) {
+        recId = recId || Date.now();
+        const recItem = {
+          id: recId,
+          categoryId: Number(this.txForm.categoryId),
+          amount: Number(this.txForm.amount),
+          dayOfMonth,
+          description: baseDesc,
+          member: String(this.txForm.member || "").trim().slice(0, 60),
+          active: true,
+          lastLaunchedCycle: cycleKey,
+          updatedAt: Date.now()
+        };
+        const rIdx = this.recurringTxs.findIndex(r => r.id === recId);
+        if (rIdx >= 0) this.recurringTxs.splice(rIdx, 1, recItem);
+        else this.recurringTxs.push(recItem);
+        this.deletedRecurringIds = this.deletedRecurringIds.filter(id => id !== recId);
+      } else if (recId) {
+        // Se o utilizador desmarcou a checkbox ao editar, para de repetir nos meses futuros
+        this.recurringTxs = this.recurringTxs.filter(r => r.id !== recId);
+        if (!this.deletedRecurringIds.includes(recId)) this.deletedRecurringIds.push(recId);
+        recId = null;
+      }
       this.saveState(true);
 
       if (keepOpen && !this.txForm.id) {
@@ -1413,6 +1308,61 @@ createApp({
     },
     getAnnualNetTotal() {
       return this.fiscalMonths.reduce((acc, m) => acc + this.getAnnualNetMonth(m.num), 0);
+    },
+    processAutoRecurring() {
+      if (!this.recurringTxs.length) return;
+      const today = new Date().toISOString().slice(0, 10);
+      const [curY, curM] = this.getAccYearMonth(today, this.cycleDay);
+      const cycleKey = `${curY}-${String(curM).padStart(2, "0")}`;
+      const [startStr, endStr] = this.getMonthBounds(curY, curM, this.cycleDay);
+      const [sy, sm] = startStr.split("-").map(Number);
+      const [ey, em] = endStr.split("-").map(Number);
+
+      let createdAny = false;
+      const now = Date.now();
+
+      this.recurringTxs.forEach((rec, i) => {
+        if (!rec.active || rec.lastLaunchedCycle === cycleKey) return;
+
+        const day = Math.max(1, Math.min(31, Number(rec.dayOfMonth) || 1));
+        const useEndMonth = (this.cycleDay === 1 || day < this.cycleDay);
+        const targetY = useEndMonth ? ey : sy;
+        const targetM = useEndMonth ? em : sm;
+        const clampedDay = Math.min(day, new Date(targetY, targetM, 0).getDate());
+        const targetDate = `${targetY}-${String(targetM).padStart(2, "0")}-${String(clampedDay).padStart(2, "0")}`;
+
+        // Só lança automaticamente quando a data já chegou (hoje ou anterior dentro do ciclo atual)
+        if (targetDate > today) return;
+
+        // Proteção extra contra duplicados no mesmo ciclo
+        const alreadyExists = this.transactions.some(t => {
+          if (t.recurringId !== rec.id) return false;
+          const [ay, am] = this.getAccYearMonth(t.date, this.cycleDay);
+          return ay === curY && am === curM;
+        });
+
+        if (!alreadyExists) {
+          const baseDesc = String(rec.description || "").replace(/\s*\(Movimento recorrente\)\s*/gi, "").trim();
+          this.transactions.push({
+            id: now + i,
+            categoryId: rec.categoryId,
+            amount: rec.amount,
+            date: targetDate,
+            description: baseDesc ? `${baseDesc} (Movimento recorrente)` : "Movimento recorrente",
+            member: rec.member || "",
+            recurringId: rec.id,
+            updatedAt: now
+          });
+          createdAny = true;
+        }
+
+        rec.lastLaunchedCycle = cycleKey;
+        rec.updatedAt = now;
+      });
+
+      if (createdAny) {
+        this.saveState(true);
+      }
     },
     exportJSON() {
       if (!this.isProUnlocked) {
@@ -1815,6 +1765,7 @@ createApp({
           this.cloudConfig.secretPassphrase = "";
 
           this.mergeVaultState(decrypted);
+          this.processAutoRecurring();
           this.lastVaultUpdatedAt = data.updated_at || null;
           this.saveState(false);
 
@@ -1980,7 +1931,9 @@ createApp({
           description: rec.description || "Movimento recorrente",
           member: rec.member || "",
           recurringId: rec.id,
-          updatedAt: now
+          updatedAt: now,
+          isRecurring: hasActiveRec,
+          recurringId: t.recurringId || null
         });
       });
       this.saveState(true);
