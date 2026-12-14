@@ -283,14 +283,16 @@
             <option v-for="m in availableMembers" :key="m" :value="m">{{ m }}</option>
           </select>
 
-          <div class="flex items-center gap-1 text-xs text-slate-400">
-            <span>De:</span>
-            <input type="date" v-model="historyFilter.dateFrom" class="bg-slate-800 border border-slate-700 text-slate-200 text-xs rounded-lg px-2 py-1">
-          </div>
+          <div class="flex items-center gap-2 w-full sm:w-auto">
+            <div class="flex items-center gap-1 text-xs text-slate-400 flex-1 sm:flex-none">
+              <span>De:</span>
+              <input type="date" v-model="historyFilter.dateFrom" class="bg-slate-800 border border-slate-700 text-slate-200 text-xs rounded-lg px-2 py-1 w-full">
+            </div>
 
-          <div class="flex items-center gap-1 text-xs text-slate-400">
-            <span>Até:</span>
-            <input type="date" v-model="historyFilter.dateTo" class="bg-slate-800 border border-slate-700 text-slate-200 text-xs rounded-lg px-2 py-1">
+            <div class="flex items-center gap-1 text-xs text-slate-400 flex-1 sm:flex-none">
+              <span>Até:</span>
+              <input type="date" v-model="historyFilter.dateTo" class="bg-slate-800 border border-slate-700 text-slate-200 text-xs rounded-lg px-2 py-1 w-full">
+            </div>
           </div>
 
           <button
