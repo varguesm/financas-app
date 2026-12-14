@@ -1331,7 +1331,7 @@ createApp({
 
           const dateRe = /^\d{4}-\d{2}-\d{2}$/;
           const validTxs = parsed.transactions
-            .filter(t => t && typeof t === "object" && Number.isFinite(Number(t.amount)) && Number(t.amount) > 0 && typeof t.date === "string" && dateRe.test(t.date) && Number.isInteger(Number(t.categoryId)))
+            .filter(t => t && typeof t === "object" && Number.isFinite(Number(t.amount)) && Number(t.amount) !== 0 && typeof t.date === "string" && dateRe.test(t.date) && Number.isInteger(Number(t.categoryId)))
             .map(t => ({
               id: Number(t.id) || Date.now() + Math.floor(Math.random() * 10000),
               categoryId: Number(t.categoryId),
