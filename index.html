@@ -37,7 +37,6 @@
     <div class="flex items-center gap-2">
       <span class="material-icons text-emerald-400">lock</span>
       <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">Finanças & Cash Flow</h1>
-      <button  @click="openRecurringModal" class="flex items-center gap-1 bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold px-2.5 py-1.5 rounded-lg hover:bg-slate-700" title="Movimentos Recorrentes">
   <span class="material-icons text-sm text-blue-400">autorenew</span>
       <button @click="onHeaderSyncClick" class="text-[11px] px-2.5 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300 flex items-center gap-1 hover:bg-slate-700" title="Clica para sincronizar ou configurar cofre">
         <span class="material-icons text-[13px]" :class="isSyncing ? 'animate-spin text-blue-400' : 'text-emerald-400'">sync</span>
@@ -48,6 +47,20 @@
       <button @click="showCatModal = true" class="px-2.5 py-1.5 text-xs sm:text-sm text-slate-300 hover:bg-slate-800 rounded-lg flex items-center gap-1">
         <span class="material-icons text-sm">category</span> <span class="hidden sm:inline">Categorias</span>
       </button>
+      <button
+  @click="openRecurringModal"
+  class="flex items-center gap-1 bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold px-2.5 py-1.5 rounded-lg hover:bg-slate-700"
+  title="Movimentos Recorrentes"
+>
+  <span class="material-icons text-sm text-blue-400">autorenew</span>
+  <span class="hidden sm:inline">Recorrentes</span>
+  <span
+    v-if="pendingRecurringTxs.length"
+    style="background:#f59e0b; color:#0f172a; font-size:10px; font-weight:700; padding:1px 6px; border-radius:9999px;"
+  >
+    {{ pendingRecurringTxs.length }}
+  </span>
+</button>
       <button @click="showSyncModal = true" class="px-2.5 py-1.5 text-xs sm:text-sm rounded-lg flex items-center gap-1"
         :class="isProUnlocked ? 'text-emerald-400 bg-emerald-950/40 border border-emerald-800/60' : (hasLicenseOnly ? 'text-rose-400 bg-rose-950/50 border border-rose-700/70 animate-pulse' : 'text-amber-400 bg-amber-950/40 border border-amber-800/60')">
         <span class="material-icons text-sm">{{ isProUnlocked ? 'enhanced_encryption' : (hasLicenseOnly ? 'lock_open' : 'vpn_key') }}</span>
