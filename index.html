@@ -39,11 +39,6 @@
       <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">Finanças & Cash Flow</h1>
       <button  @click="openRecurringModal" class="flex items-center gap-1 bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold px-2.5 py-1.5 rounded-lg hover:bg-slate-700" title="Movimentos Recorrentes">
   <span class="material-icons text-sm text-blue-400">autorenew</span>
-  <span class="hidden sm:inline">Recorrentes</span>
-  <span v-if="pendingRecurringTxs.length" style="background:#f59e0b; color:#0f172a; font-size:10px; font-weight:700; padding:1px 6px; border-radius:9999px;" >
-    {{ pendingRecurringTxs.length }}
-  </span>
-  </button>
       <button @click="onHeaderSyncClick" class="text-[11px] px-2.5 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300 flex items-center gap-1 hover:bg-slate-700" title="Clica para sincronizar ou configurar cofre">
         <span class="material-icons text-[13px]" :class="isSyncing ? 'animate-spin text-blue-400' : 'text-emerald-400'">sync</span>
         <span class="hidden sm:inline">{{ syncStatus }}</span>
@@ -1412,11 +1407,12 @@ createApp({
         this.syncError = "Funcionalidade exclusiva da Licença Pro validada.";
         return;
       }
-      const cleanExport = {
+     const cleanExport = {
         exportedAt: new Date().toISOString(),
         cycleDay: this.cycleDay,
         categories: this.categories,
-        transactions: this.transactions
+        transactions: this.transactions,
+        recurringTxs: this.recurringTxs
       };
       const blob = new Blob([JSON.stringify(cleanExport, null, 2)], { type: "application/json" });
       const a = document.createElement("a");
@@ -1482,6 +1478,7 @@ createApp({
               date: t.date,
               description: String(t.description || "").slice(0, 300),
               member: String(t.member || "").slice(0, 60),
+              recurringId: t.recurringId ? Number(t.recurringId) : undefined,
               updatedAt: Number(t.updatedAt) || Date.now()
             }));
 
@@ -1494,6 +1491,21 @@ createApp({
             ? parsed.categories
                 .filter(c => c && typeof c === "object" && Number.isInteger(Number(c.id)) && typeof c.name === "string" && c.name.trim() && GROUPS[c.group])
                 .map(c => ({ id: Number(c.id), name: c.name.trim().slice(0, 80), group: c.group, icon: String(c.icon || "category").slice(0, 40) }))
+            : null;
+
+          const validRecs = Array.isArray(parsed.recurringTxs)
+            ? parsed.recurringTxs
+                .filter(r => r && typeof r === "object" && Number.isFinite(Number(r.amount)) && Number(r.amount) !== 0 && Number.isInteger(Number(r.categoryId)))
+                .map(r => ({
+                  id: Number(r.id) || Date.now() + Math.floor(Math.random() * 10000),
+                  categoryId: Number(r.categoryId),
+                  amount: Number(r.amount),
+                  dayOfMonth: Math.max(1, Math.min(31, Number(r.dayOfMonth) || 1)),
+                  description: String(r.description || "").trim().slice(0, 300),
+                  member: String(r.member || "").trim().slice(0, 60),
+                  active: r.active !== false,
+                  updatedAt: Number(r.updatedAt) || Date.now()
+                }))
             : null;
 
           const mergeMode = confirm(
@@ -1510,6 +1522,13 @@ createApp({
               const restoredCatIds = new Set(newCats.map(c => c.id));
               this.deletedCatIds = this.deletedCatIds.filter(id => !restoredCatIds.has(id));
             }
+            if (validRecs && validRecs.length) {
+              const existingRecIds = new Set(this.recurringTxs.map(r => r.id));
+              const newRecs = validRecs.filter(r => !existingRecIds.has(r.id));
+              this.recurringTxs = [...this.recurringTxs, ...newRecs];
+              const restoredRecIds = new Set(newRecs.map(r => r.id));
+              this.deletedRecurringIds = this.deletedRecurringIds.filter(id => !restoredRecIds.has(id));
+            }
             const existingIds = new Set(this.transactions.map(t => t.id));
             const newTxs = validTxs.filter(t => !existingIds.has(t.id));
             this.transactions = [...this.transactions, ...newTxs];
@@ -1517,8 +1536,10 @@ createApp({
           } else {
             this.categories = (validCats && validCats.length) ? validCats : INITIAL_CATEGORIES;
             this.transactions = validTxs;
+            this.recurringTxs = validRecs || [];
             this.deletedTxIds = [];
             this.deletedCatIds = [];
+            this.deletedRecurringIds = [];
             if ([1, 25, 26, 27, 28].includes(Number(parsed.cycleDay))) {
               this.cycleDay = Number(parsed.cycleDay);
             }
