@@ -1097,8 +1097,8 @@ createApp({
             rememberPassphrase: remember
           };
         }
-        if (Array.isArray(saved.recurringTxs)) this.recurringTxs = saved.recurringTxs;
-        if (Array.isArray(saved.deletedRecurringIds)) this.deletedRecurringIds = saved.deletedRecurringIds;
+        if (Array.isArray(parsed.recurringTxs)) this.recurringTxs = parsed.recurringTxs;
+        if (Array.isArray(parsed.deletedRecurringIds)) this.deletedRecurringIds = parsed.deletedRecurringIds;
         sessionStorage.removeItem("finvault_session_key");
 
         if (this.cloudConfig.rememberPassphrase && this.cleanLicenseKey) {
@@ -1607,7 +1607,7 @@ createApp({
       const deletedRecSet = new Set([...(this.deletedRecurringIds || []), ...(remoteData.deletedRecurringIds || [])]);
       this.deletedRecurringIds = Array.from(deletedRecSet).slice(-200);
       const recMap = new Map();
-      (remote.recurringTxs || []).forEach(r => { if (!deletedRecSet.has(r.id)) recMap.set(r.id, r); });
+      (remoteData.recurringTxs || []).forEach(r => { if (!deletedRecSet.has(r.id)) recMap.set(r.id, r); });
       (this.recurringTxs || []).forEach(r => {
         if (deletedRecSet.has(r.id)) return;
         const existing = recMap.get(r.id);
