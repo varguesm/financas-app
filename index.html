@@ -37,7 +37,6 @@
     <div class="flex items-center gap-2">
       <span class="material-icons text-emerald-400">lock</span>
       <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">Finanças & Cash Flow</h1>
-  <span class="material-icons text-sm text-blue-400">autorenew</span>
       <button @click="onHeaderSyncClick" class="text-[11px] px-2.5 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300 flex items-center gap-1 hover:bg-slate-700" title="Clica para sincronizar ou configurar cofre">
         <span class="material-icons text-[13px]" :class="isSyncing ? 'animate-spin text-blue-400' : 'text-emerald-400'">sync</span>
         <span class="hidden sm:inline">{{ syncStatus }}</span>
@@ -1605,7 +1604,7 @@ createApp({
       if (remoteData.cycleDay && !this.hasPendingSync) {
         this.cycleDay = remoteData.cycleDay;
       }
-      const deletedRecSet = new Set([...(this.deletedRecurringIds || []), ...(remote.deletedRecurringIds || [])]);
+      const deletedRecSet = new Set([...(this.deletedRecurringIds || []), ...(remoteData.deletedRecurringIds || [])]);
       this.deletedRecurringIds = Array.from(deletedRecSet).slice(-200);
       const recMap = new Map();
       (remote.recurringTxs || []).forEach(r => { if (!deletedRecSet.has(r.id)) recMap.set(r.id, r); });
