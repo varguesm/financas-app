@@ -427,9 +427,9 @@
             <input type="text" v-model="txForm.member" placeholder="Ex: Eu"
               class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm text-white mt-1">
           </div>
-          <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer py-1">
-            <input type="checkbox" v-model="txForm.isRecurring" class="rounded bg-slate-800 border-slate-700">
-            <span>Movimento recorrente (lançar automaticamente todos os meses neste dia)</span>
+          <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer py-1" style="grid-column: 1 / -1;">
+            <input type="checkbox" v-model="txForm.isRecurring" class="rounded bg-slate-800 border-slate-700 shrink-0">
+            <span>Movimento recorrente (repete todos os meses)</span>
           </label>
         </div>
       </div>
@@ -1185,8 +1185,8 @@ createApp({
         if (this.$refs.txAmountInput) this.$refs.txAmountInput.focus();
       });
     },
-    openEditTxModal(tx) {
-      const hasActiveRec = Boolean(t.recurringId && this.recurringTxs.some(r => r.id === t.recurringId && r.active));
+   openEditTxModal(tx) {
+      const hasActiveRec = Boolean(tx.recurringId && this.recurringTxs.some(r => r.id === tx.recurringId && r.active));
       const grp = this.getCatGroup(tx.categoryId);
       this.txForm = {
         id: tx.id,
@@ -1197,7 +1197,7 @@ createApp({
         description: tx.description,
         member: tx.member || "",
         isRecurring: hasActiveRec,
-        recurringId: t.recurringId || null
+        recurringId: tx.recurringId || null
       };
       this.txSavedFeedback = "";
       this.showTxModal = true;
@@ -1205,27 +1205,26 @@ createApp({
         if (this.$refs.txAmountInput) this.$refs.txAmountInput.focus();
       });
     },
+
     async saveTx(keepOpen = false) {
       if (!(Number(this.txForm.amount) > 0) || !this.txForm.categoryId || !this.txForm.date) return;
+
       const nowTs = Date.now();
-      if (this.txForm.id) {
-        const idx = this.transactions.findIndex(t => t.id === this.txForm.id);
-        if (idx !== -1) this.transactions[idx] = { ...this.txForm, amount: Number(this.txForm.amount), updatedAt: nowTs };
-      } else {
-        this.transactions.push({ ...this.txForm, amount: Number(this.txForm.amount), id: nowTs, updatedAt: nowTs });
-      }
       const [ay, am] = this.getAccYearMonth(this.txForm.date, this.cycleDay);
       this.selectedMonth = am;
       this.fiscalYear = am >= 10 ? ay : ay - 1;
-      const [accY, accM] = this.getAccYearMonth(this.txForm.date, this.cycleDay);
-      const cycleKey = `${accY}-${String(accM).padStart(2, "0")}`;
+
+      const cycleKey = `${ay}-${String(am).padStart(2, "0")}`;
       const dayOfMonth = Number(this.txForm.date.slice(8, 10)) || 1;
       const baseDesc = String(this.txForm.description || "").replace(/\s*\(Movimento recorrente\)\s*/gi, "").trim();
+      const finalDesc = this.txForm.isRecurring
+        ? (baseDesc ? `${baseDesc} (Movimento recorrente)` : "Movimento recorrente")
+        : baseDesc;
 
       let recId = this.txForm.recurringId || null;
 
       if (this.txForm.isRecurring) {
-        recId = recId || Date.now();
+        recId = recId || (nowTs + 1);
         const recItem = {
           id: recId,
           categoryId: Number(this.txForm.categoryId),
@@ -1235,7 +1234,7 @@ createApp({
           member: String(this.txForm.member || "").trim().slice(0, 60),
           active: true,
           lastLaunchedCycle: cycleKey,
-          updatedAt: Date.now()
+          updatedAt: nowTs
         };
         const rIdx = this.recurringTxs.findIndex(r => r.id === recId);
         if (rIdx >= 0) this.recurringTxs.splice(rIdx, 1, recItem);
@@ -1247,11 +1246,33 @@ createApp({
         if (!this.deletedRecurringIds.includes(recId)) this.deletedRecurringIds.push(recId);
         recId = null;
       }
+
+      const txPayload = {
+        id: this.txForm.id || nowTs,
+        group: this.txForm.group,
+        categoryId: Number(this.txForm.categoryId),
+        amount: Number(this.txForm.amount),
+        date: this.txForm.date,
+        description: finalDesc,
+        member: String(this.txForm.member || "").trim().slice(0, 60),
+        recurringId: recId || undefined,
+        updatedAt: nowTs
+      };
+
+      if (this.txForm.id) {
+        const idx = this.transactions.findIndex(t => t.id === this.txForm.id);
+        if (idx !== -1) this.transactions[idx] = txPayload;
+      } else {
+        this.transactions.push(txPayload);
+      }
+
       this.saveState(true);
 
       if (keepOpen && !this.txForm.id) {
         this.txForm.amount = null;
         this.txForm.description = "";
+        this.txForm.isRecurring = false;
+        this.txForm.recurringId = null;
         this.txSavedFeedback = "Guardado ✓";
         if (this._feedbackTimer) clearTimeout(this._feedbackTimer);
         this._feedbackTimer = setTimeout(() => { this.txSavedFeedback = ""; }, 2000);
