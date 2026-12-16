@@ -1284,6 +1284,20 @@ createApp({
       }
     },
     deleteTx(id) {
+      const tx = this.transactions.find(t => t.id === id);
+      if (tx && tx.recurringId && this.recurringTxs.some(r => r.id === tx.recurringId)) {
+        const stopFuture = confirm(
+          "Este movimento é recorrente.\n\n" +
+          "• OK = Cancelar também as repetições futuras\n" +
+          "• Cancelar = Apagar apenas este lançamento"
+        );
+        if (stopFuture) {
+          this.recurringTxs = this.recurringTxs.filter(r => r.id !== tx.recurringId);
+          if (!this.deletedRecurringIds.includes(tx.recurringId)) {
+            this.deletedRecurringIds.push(tx.recurringId);
+          }
+        }
+      }
       this.transactions = this.transactions.filter(t => t.id !== id);
       this.saveState(true, id);
     },
@@ -1363,7 +1377,7 @@ createApp({
         });
 
         if (!alreadyExists) {
-          const baseDesc = String(rec.description || "").replace(/\s*\(Movimento recorrente\)\s*/gi, "").trim();
+          const baseDesc = String(this.txForm.description || "").replace(/\s*\(Movimento recorrente\)\s*/gi, "").replace(/^Movimento recorrente$/i, "").trim();
           this.transactions.push({
             id: now + i,
             categoryId: rec.categoryId,
