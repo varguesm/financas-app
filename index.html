@@ -1226,6 +1226,10 @@ createApp({
 
       if (this.txForm.isRecurring) {
         recId = recId || (nowTs + 1);
+        const existingRec = this.recurringTxs.find(r => r.id === recId);
+        const latestCycle = (existingRec && existingRec.lastLaunchedCycle && existingRec.lastLaunchedCycle > cycleKey)
+        ? existingRec.lastLaunchedCycle
+        : cycleKey;
         const recItem = {
           id: recId,
           categoryId: Number(this.txForm.categoryId),
@@ -1234,7 +1238,7 @@ createApp({
           description: baseDesc,
           member: String(this.txForm.member || "").trim().slice(0, 60),
           active: true,
-          lastLaunchedCycle: cycleKey,
+          lastLaunchedCycle: latestCycle,
           updatedAt: nowTs
         };
         const rIdx = this.recurringTxs.findIndex(r => r.id === recId);
@@ -1896,26 +1900,6 @@ createApp({
         }
       }
     },
-    resolveRecurringDate(dayOfMonth) {
-      const calY = this.getCalYear(this.fiscalYear, this.selectedMonth);
-      const [startStr, endStr] = this.getMonthBounds(calY, this.selectedMonth, this.cycleDay);
-      const [sy, sm] = startStr.split("-").map(Number);
-      const [ey, em] = endStr.split("-").map(Number);
-      const day = Math.max(1, Math.min(31, Number(dayOfMonth) || 1));
-
-      let targetY, targetM;
-      if (this.cycleDay === 1 || day < this.cycleDay) {
-        targetY = ey;
-        targetM = em;
-      } else {
-        targetY = sy;
-        targetM = sm;
-      }
-      const lastDay = new Date(targetY, targetM, 0).getDate();
-      const clampedDay = Math.min(day, lastDay);
-      return `${targetY}-${String(targetM).padStart(2, "0")}-${String(clampedDay).padStart(2, "0")}`;
-    },
-
     renderCharts() {
       if (this.activeTab !== "DASHBOARD") return;
 
