@@ -1266,6 +1266,10 @@ createApp({
 
       this.saveState(true);
 
+      if (this.txForm.isRecurring) {
+        this.processAutoRecurring();
+      }
+
       if (keepOpen && !this.txForm.id) {
         this.txForm.amount = null;
         this.txForm.description = "";
@@ -1353,51 +1357,70 @@ createApp({
       if (!this.recurringTxs.length) return;
       const today = new Date().toISOString().slice(0, 10);
       const [curY, curM] = this.getAccYearMonth(today, this.cycleDay);
-      const cycleKey = `${curY}-${String(curM).padStart(2, "0")}`;
-      const [startStr, endStr] = this.getMonthBounds(curY, curM, this.cycleDay);
-      const [sy, sm] = startStr.split("-").map(Number);
-      const [ey, em] = endStr.split("-").map(Number);
+      const currentTotalMonths = curY * 12 + (curM - 1);
 
       let createdAny = false;
       const now = Date.now();
+      let idOffset = 0;
 
-      this.recurringTxs.forEach((rec, i) => {
-        if (!rec.active || rec.lastLaunchedCycle === cycleKey) return;
+      this.recurringTxs.forEach((rec) => {
+        if (!rec.active) return;
 
-        const day = Math.max(1, Math.min(31, Number(rec.dayOfMonth) || 1));
-        const useEndMonth = (this.cycleDay === 1 || day < this.cycleDay);
-        const targetY = useEndMonth ? ey : sy;
-        const targetM = useEndMonth ? em : sm;
-        const clampedDay = Math.min(day, new Date(targetY, targetM, 0).getDate());
-        const targetDate = `${targetY}-${String(targetM).padStart(2, "0")}-${String(clampedDay).padStart(2, "0")}`;
-
-        // Só lança automaticamente quando a data já chegou (hoje ou anterior dentro do ciclo atual)
-        if (targetDate > today) return;
-
-        // Proteção extra contra duplicados no mesmo ciclo
-        const alreadyExists = this.transactions.some(t => {
-          if (t.recurringId !== rec.id) return false;
-          const [ay, am] = this.getAccYearMonth(t.date, this.cycleDay);
-          return ay === curY && am === curM;
-        });
-
-        if (!alreadyExists) {
-          const baseDesc = String(rec.description || "").replace(/\s*\(Movimento recorrente\)\s*/gi, "").replace(/^Movimento recorrente$/i, "").trim();
-          this.transactions.push({
-            id: now + i,
-            categoryId: rec.categoryId,
-            amount: rec.amount,
-            date: targetDate,
-            description: baseDesc ? `${baseDesc} (Movimento recorrente)` : "Movimento recorrente",
-            member: rec.member || "",
-            recurringId: rec.id,
-            updatedAt: now
-          });
-          createdAny = true;
+        let startTotalMonths = currentTotalMonths;
+        if (rec.lastLaunchedCycle && /^\d{4}-\d{2}$/.test(rec.lastLaunchedCycle)) {
+          const [ly, lm] = rec.lastLaunchedCycle.split("-").map(Number);
+          startTotalMonths = ly * 12 + (lm - 1) + 1;
         }
 
-        rec.lastLaunchedCycle = cycleKey;
-        rec.updatedAt = now;
+        if (currentTotalMonths - startTotalMonths > 24) {
+          startTotalMonths = currentTotalMonths - 24;
+        }
+
+        for (let mIdx = startTotalMonths; mIdx <= currentTotalMonths; mIdx++) {
+          const y = Math.floor(mIdx / 12);
+          const m = (mIdx % 12) + 1;
+          const cycleKey = `${y}-${String(m).padStart(2, "0")}`;
+
+          const [startStr, endStr] = this.getMonthBounds(y, m, this.cycleDay);
+          const [sy, sm] = startStr.split("-").map(Number);
+          const [ey, em] = endStr.split("-").map(Number);
+
+          const day = Math.max(1, Math.min(31, Number(rec.dayOfMonth) || 1));
+          const useEndMonth = (this.cycleDay === 1 || day < this.cycleDay);
+          const targetY = useEndMonth ? ey : sy;
+          const targetM = useEndMonth ? em : sm;
+          const clampedDay = Math.min(day, new Date(targetY, targetM, 0).getDate());
+          const targetDate = `${targetY}-${String(targetM).padStart(2, "0")}-${String(clampedDay).padStart(2, "0")}`;
+
+          if (targetDate > today) break;
+
+          const alreadyExists = this.transactions.some(t => {
+            if (t.recurringId !== rec.id) return false;
+            const [ay, am] = this.getAccYearMonth(t.date, this.cycleDay);
+            return ay === y && am === m;
+          });
+
+          if (!alreadyExists) {
+            const baseDesc = String(rec.description || "")
+              .replace(/\s*\(Movimento recorrente\)\s*/gi, "")
+              .replace(/^Movimento recorrente$/i, "")
+              .trim();
+            this.transactions.push({
+              id: now + (idOffset++),
+              categoryId: rec.categoryId,
+              amount: rec.amount,
+              date: targetDate,
+              description: baseDesc ? `${baseDesc} (Movimento recorrente)` : "Movimento recorrente",
+              member: rec.member || "",
+              recurringId: rec.id,
+              updatedAt: now
+            });
+            createdAny = true;
+          }
+
+          rec.lastLaunchedCycle = cycleKey;
+          rec.updatedAt = now;
+        }
       });
 
       if (createdAny) {
