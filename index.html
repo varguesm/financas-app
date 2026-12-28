@@ -83,22 +83,30 @@
       <div class="flex items-center justify-between flex-wrap gap-2">
         <div class="flex items-center gap-1 flex-wrap">
           <button @click="fiscalYear--" class="p-1 hover:bg-slate-800 rounded-full text-slate-300"><span class="material-icons">chevron_left</span></button>
-          <span class="font-extrabold text-sm sm:text-base px-2 text-white">Ano Fiscal {{ fiscalYear }}/{{ String(fiscalYear + 1).slice(-2) }}</span>
+          <span class="font-extrabold text-sm sm:text-base px-2 text-white">{{ fiscalYearLabel }}</span>
           <button @click="fiscalYear++" class="p-1 hover:bg-slate-800 rounded-full text-slate-300"><span class="material-icons">chevron_right</span></button>
           <span class="text-xs bg-slate-800 border border-slate-700 text-slate-300 px-2.5 py-1 rounded-md ml-1">
             Ciclo dia {{ cycleDay }}: {{ periodBoundsText }}
           </span>
         </div>
-        <div class="flex items-center gap-1.5 text-xs">
-          <span class="text-slate-400">Início do mês:</span>
-          <select v-model.number="cycleDay" @change="saveState(true)" class="bg-slate-800 border border-slate-700 text-slate-200 rounded px-2 py-1 font-bold">
-            <option :value="25">Dia 25</option>
-            <option :value="26">Dia 26</option>
-            <option :value="27">Dia 27</option>
-            <option :value="28">Dia 28</option>
-            <option :value="1">Dia 1 (Civil)</option>
-          </select>
-        </div>
+        <div class="flex items-center gap-2 flex-wrap text-xs">
+     <div class="flex items-center gap-1.5">
+       <span class="text-slate-400">Início do ano:</span>
+       <select v-model.number="fiscalStartMonth" @change="onFiscalStartMonthChange" class="bg-slate-800 border border-slate-700 text-slate-200 rounded px-2 py-1 font-bold">
+         <option v-for="m in allMonths" :key="m.num" :value="m.num">{{ m.name }}</option>
+       </select>
+     </div>
+     <div class="flex items-center gap-1.5">
+       <span class="text-slate-400">Início do mês:</span>
+       <select v-model.number="cycleDay" @change="saveState(true)" class="bg-slate-800 border border-slate-700 text-slate-200 rounded px-2 py-1 font-bold">
+         <option :value="25">Dia 25</option>
+         <option :value="26">Dia 26</option>
+         <option :value="27">Dia 27</option>
+         <option :value="28">Dia 28</option>
+         <option :value="1">Dia 1 (Civil)</option>
+       </select>
+     </div>
+   </div>
       </div>
 
       <div class="flex gap-1 overflow-x-auto no-scrollbar pt-2 border-t border-slate-800">
@@ -111,7 +119,7 @@
         <button @click="selectedMonth = null"
           :class="selectedMonth === null ? 'bg-blue-600 text-white font-bold' : 'border border-blue-500/50 text-blue-400 hover:bg-slate-800'"
           class="px-3 py-1 rounded-full text-xs shrink-0 transition ml-1">
-          ANO FISCAL TODO
+          {{ fiscalStartMonth === 1 ? 'ANO TODO' : 'ANO FISCAL TODO' }}
         </button>
       </div>
     </div>
@@ -123,7 +131,7 @@
         <div class="text-xl font-extrabold mt-1" :class="report.netCashFlow >= 0 ? 'text-emerald-400' : 'text-rose-400'">
           {{ fmtMoney(report.netCashFlow) }} €
         </div>
-        <div class="text-[11px] text-slate-400 mt-1">Acumulado (Out→): {{ fmtMoney(report.ytdBalance) }} €</div>
+        <div class="text-[11px] text-slate-400 mt-1">Acumulado ({{ fiscalMonths[0].name }}→): {{ fmtMoney(report.ytdBalance) }} €</div>
       </div>
 
       <div class="bg-slate-900 border border-slate-800 border-l-4 border-l-emerald-500 p-3.5 rounded-2xl shadow-md">
@@ -179,7 +187,7 @@
 
       <div class="grid grid-cols-1 lg:grid-cols-5 gap-4">
         <div class="lg:col-span-3 bg-slate-900 border border-slate-800 p-4 sm:p-5 rounded-2xl shadow-md">
-          <h3 class="font-bold text-slate-100 text-base">Evolução no Ano Fiscal {{ fiscalYear }}/{{ String(fiscalYear + 1).slice(-2) }} (Out → Set)</h3>
+          <h3 class="font-bold text-slate-100 text-base">Evolução em {{ fiscalYearLabel }} ({{ fiscalMonths[0].name }} → {{ fiscalMonths[11].name }})</h3>
           <p class="text-xs text-slate-400 mb-2">Comparação mensal entre Rendimentos, Despesas Totais e Poupança</p>
           <div id="chart-trend" class="w-full h-[270px]"></div>
         </div>
@@ -340,7 +348,7 @@
 
     <!-- PAINEL 3: QUADRO ANUAL (OUT -> SET) -->
     <div v-if="activeTab === 'ANUAL'" class="bg-slate-900 border border-slate-800 p-4 rounded-2xl shadow-md overflow-x-auto">
-      <h3 class="font-bold text-base text-slate-100 mb-3">Ano Fiscal {{ fiscalYear }}/{{ fiscalYear + 1 }} (Ciclos iniciados a dia {{ cycleDay }})</h3>
+      <h3 class="font-bold text-base text-slate-100 mb-3">{{ fiscalYearLabel }} (Ciclos iniciados a dia {{ cycleDay }})</h3>
       <div class="min-w-[820px]">
         <div class="bg-slate-800 p-2 font-bold text-xs text-slate-300 flex justify-between rounded">
           <span class="w-44">Grupo</span>
@@ -762,18 +770,19 @@ const INITIAL_CATEGORIES = [
   ["Outras Despesas", "NON_RECURRING", "shopping_bag"]
 ].map((c, idx) => ({ id: idx + 1, name: c[0], group: c[1], icon: c[2] }));
 
+const ALL_MONTHS = [
+  { num: 1, name: "Jan" }, { num: 2, name: "Fev" }, { num: 3, name: "Mar" },
+  { num: 4, name: "Abr" }, { num: 5, name: "Mai" }, { num: 6, name: "Jun" },
+  { num: 7, name: "Jul" }, { num: 8, name: "Ago" }, { num: 9, name: "Set" },
+  { num: 10, name: "Out" }, { num: 11, name: "Nov" }, { num: 12, name: "Dez" }
+];
+
 createApp({
   data() {
     const today = new Date().toISOString().slice(0, 10);
     const firstEssential = INITIAL_CATEGORIES.find(c => c.group === "ESSENTIAL");
     return {
       groups: GROUPS,
-      fiscalMonths: [
-        { num: 10, name: "Out" }, { num: 11, name: "Nov" }, { num: 12, name: "Dez" },
-        { num: 1, name: "Jan" }, { num: 2, name: "Fev" }, { num: 3, name: "Mar" },
-        { num: 4, name: "Abr" }, { num: 5, name: "Mai" }, { num: 6, name: "Jun" },
-        { num: 7, name: "Jul" }, { num: 8, name: "Ago" }, { num: 9, name: "Set" }
-      ],
       tabs: [
         { id: "DASHBOARD", label: "DASHBOARD", icon: "space_dashboard" },
         { id: "DETALHE", label: "DETALHADO", icon: "table_chart" },
@@ -781,6 +790,8 @@ createApp({
         { id: "ANUAL", label: "QUADRO ANUAL", icon: "calendar_month" }
       ],
       activeTab: "DASHBOARD",
+      allMonths: ALL_MONTHS,
+      fiscalStartMonth: 1,
       cycleDay: 26,
       fiscalYear: 2026,
       selectedMonth: 11,
@@ -828,14 +839,27 @@ createApp({
     hasLicenseOnly() {
       return Boolean(this.cleanLicenseKey && !this.cleanPassphrase && !this.vaultKey);
     },
+    fiscalMonths() {
+      const idx = Math.max(0, Math.min(11, (Number(this.fiscalStartMonth) || 1) - 1));
+      return [...ALL_MONTHS.slice(idx), ...ALL_MONTHS.slice(0, idx)];
+    },
+    fiscalEndMonth() {
+      return this.fiscalStartMonth === 1 ? 12 : this.fiscalStartMonth - 1;
+    },
+    fiscalYearLabel() {
+      return this.fiscalStartMonth === 1
+        ? `Ano ${this.fiscalYear}`
+        : `Ano Fiscal ${this.fiscalYear}/${String(this.fiscalYear + 1).slice(-2)}`;
+    },
     periodBoundsText() {
       if (this.selectedMonth !== null) {
         const calY = this.getCalYear(this.fiscalYear, this.selectedMonth);
         const [s, e] = this.getMonthBounds(calY, this.selectedMonth, this.cycleDay);
         return `${this.fmtDatePT(s)} → ${this.fmtDatePT(e)}`;
       }
-      const [s] = this.getMonthBounds(this.fiscalYear, 10, this.cycleDay);
-      const [, e] = this.getMonthBounds(this.fiscalYear + 1, 9, this.cycleDay);
+      const endCalY = this.fiscalStartMonth === 1 ? this.fiscalYear : this.fiscalYear + 1;
+      const [s] = this.getMonthBounds(this.fiscalYear, this.fiscalStartMonth, this.cycleDay);
+      const [, e] = this.getMonthBounds(endCalY, this.fiscalEndMonth, this.cycleDay);
       return `${this.fmtDatePT(s)} → ${this.fmtDatePT(e)}`;
     },
     txDateHint() {
@@ -875,8 +899,9 @@ createApp({
       }, 0);
     },
     report() {
-      const [fyStart] = this.getMonthBounds(this.fiscalYear, 10, this.cycleDay);
-      const [, fyEnd] = this.getMonthBounds(this.fiscalYear + 1, 9, this.cycleDay);
+      const endCalY = this.fiscalStartMonth === 1 ? this.fiscalYear : this.fiscalYear + 1;
+      const [fyStart] = this.getMonthBounds(this.fiscalYear, this.fiscalStartMonth, this.cycleDay);
+      const [, fyEnd] = this.getMonthBounds(endCalY, this.fiscalEndMonth, this.cycleDay);
 
       const allFiscalTxs = this.transactions.filter(t => t.date >= fyStart && t.date <= fyEnd);
       let periodTxs = allFiscalTxs;
@@ -947,6 +972,7 @@ createApp({
         this.hasPendingSync = Boolean(parsed.hasPendingSync);
         this.hasLocalCatChanges = Boolean(parsed.hasLocalCatChanges);
         this.licenseVerified = Boolean(parsed.licenseVerified);
+        this.fiscalStartMonth = (parsed.fiscalStartMonth >= 1 && parsed.fiscalStartMonth <= 12) ? Number(parsed.fiscalStartMonth) : 1;
         if (parsed.cloudConfig) {
           const remember = parsed.cloudConfig.rememberPassphrase !== undefined
             ? Boolean(parsed.cloudConfig.rememberPassphrase)
@@ -990,7 +1016,7 @@ createApp({
     const todayStr = new Date().toISOString().slice(0, 10);
     const [ay, am] = this.getAccYearMonth(todayStr, this.cycleDay);
     this.selectedMonth = am;
-    this.fiscalYear = am >= 10 ? ay : ay - 1;
+    this.fiscalYear = am >= this.fiscalStartMonth ? ay : ay - 1;
     this.$nextTick(() => this.renderCharts());
 
     const autoSyncHandler = () => {
@@ -1039,6 +1065,13 @@ createApp({
       this.vaultKey = null;
       this.vaultSalt = null;
       this.lastVaultUpdatedAt = null;
+    },
+    onFiscalStartMonthChange() {
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const [ay, am] = this.getAccYearMonth(todayStr, this.cycleDay);
+      this.fiscalYear = am >= this.fiscalStartMonth ? ay : ay - 1;
+      if (this.selectedMonth !== null) this.selectedMonth = am;
+      this.saveState(true);
     },
     async onRememberChange() {
       if (!this.cloudConfig.rememberPassphrase) {
@@ -1094,6 +1127,7 @@ createApp({
         localStorage.setItem(STORAGE_KEY, JSON.stringify({
           categories: this.categories,
           transactions: this.transactions,
+          fiscalStartMonth: this.fiscalStartMonth,
           cycleDay: this.cycleDay,
           lastVaultUpdatedAt: this.lastVaultUpdatedAt,
           deletedTxIds: this.deletedTxIds,
@@ -1125,7 +1159,9 @@ createApp({
       if (cycleDay <= 1 || d < cycleDay) return [y, m];
       return m === 12 ? [y + 1, 1] : [y, m + 1];
     },
-    getCalYear(fy, m) { return m >= 10 ? fy : fy + 1; },
+    getCalYear(fy, m) {
+      return (this.fiscalStartMonth === 1 || m >= this.fiscalStartMonth) ? fy : fy + 1;
+    },
     getMonthBounds(calY, month, cycleDay) {
       const pad = n => String(n).padStart(2, "0");
       if (cycleDay <= 1) {
@@ -1213,7 +1249,7 @@ createApp({
       const nowTs = Date.now();
       const [ay, am] = this.getAccYearMonth(this.txForm.date, this.cycleDay);
       this.selectedMonth = am;
-      this.fiscalYear = am >= 10 ? ay : ay - 1;
+      this.fiscalYear = am >= this.fiscalStartMonth ? ay : ay - 1;
 
       const cycleKey = `${ay}-${String(am).padStart(2, "0")}`;
       const dayOfMonth = Number(this.txForm.date.slice(8, 10)) || 1;
@@ -1441,6 +1477,7 @@ createApp({
       }
      const cleanExport = {
         exportedAt: new Date().toISOString(),
+        fiscalStartMonth: this.fiscalStartMonth,
         cycleDay: this.cycleDay,
         categories: this.categories,
         transactions: this.transactions,
@@ -1576,6 +1613,12 @@ createApp({
             if ([1, 25, 26, 27, 28].includes(Number(parsed.cycleDay))) {
               this.cycleDay = Number(parsed.cycleDay);
             }
+            if (Number(parsed.fiscalStartMonth) >= 1 && Number(parsed.fiscalStartMonth) <= 12) {
+              this.fiscalStartMonth = Number(parsed.fiscalStartMonth);
+              const todayStr = new Date().toISOString().slice(0, 10);
+              const [ay, am] = this.getAccYearMonth(todayStr, this.cycleDay);
+              this.fiscalYear = am >= this.fiscalStartMonth ? ay : ay - 1;
+            }
             alert("Backup restaurado com sucesso!");
           }
 
@@ -1603,6 +1646,7 @@ createApp({
       });
       this.transactions.forEach(t => {
         if (deletedSet.has(t.id)) return;
+        
         const existing = mergedTxMap.get(t.id);
         if (!existing || (t.updatedAt || t.id) >= (existing.updatedAt || existing.id)) {
           mergedTxMap.set(t.id, t);
@@ -1625,6 +1669,17 @@ createApp({
       if (remoteData.cycleDay && !this.hasPendingSync) {
         this.cycleDay = remoteData.cycleDay;
       }
+
+      if (remoteData.fiscalStartMonth && !this.hasPendingSync) {
+        const remoteStart = Number(remoteData.fiscalStartMonth);
+        if (remoteStart >= 1 && remoteStart <= 12 && remoteStart !== this.fiscalStartMonth) {
+          this.fiscalStartMonth = remoteStart;
+          const todayStr = new Date().toISOString().slice(0, 10);
+          const [ay, am] = this.getAccYearMonth(todayStr, this.cycleDay);
+          this.fiscalYear = am >= this.fiscalStartMonth ? ay : ay - 1;
+        }
+      }
+
       const deletedRecSet = new Set([...(this.deletedRecurringIds || []), ...(remoteData.deletedRecurringIds || [])]);
       this.deletedRecurringIds = Array.from(deletedRecSet).slice(-200);
       const recMap = new Map();
@@ -1677,6 +1732,7 @@ createApp({
         const plainData = {
           categories: this.categories,
           transactions: this.transactions,
+          fiscalStartMonth: this.fiscalStartMonth,
           cycleDay: this.cycleDay,
           deletedTxIds: this.deletedTxIds,
           deletedCatIds: this.deletedCatIds,
