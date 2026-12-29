@@ -1333,7 +1333,7 @@ createApp({
       if (tx && tx.recurringId && this.recurringTxs.some(r => r.id === tx.recurringId)) {
         const stopFuture = confirm(
           "Este movimento é recorrente.\n\n" +
-          "• OK = Cancelar também as repetições futuras\n" +
+          "• OK = Parar lançamentos futuros (os meses já lançados mantêm-se)\n" +
           "• Cancelar = Apagar apenas este lançamento"
         );
         if (stopFuture) {
